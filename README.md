@@ -1,0 +1,102 @@
+# 耳畔 Lingo
+
+华为安卓 + 蓝牙耳机使用的实时翻译 PWA：听懂英语 / 意大利语，实时译成中文并读给你听，区分不同说话人，还帮你准备下一句怎么回。项目已包含前端、服务端、无 Key 演示、真实语音接入、安装资源和自动验证。
+
+| 手机 · 对话 | 手机 · 回复建议 | 手机 · 深色 |
+| --- | --- | --- |
+| ![手机对话页](artifacts/mobile.png) | ![手机回复建议页](artifacts/mobile-reply.png) | ![手机深色模式](artifacts/mobile-dark.png) |
+
+![桌面端演示](artifacts/desktop-demo.png)
+
+界面是苹果式简约风格：一个主题蓝加中性灰，白底大圆角卡片，胶囊按钮，系统字体，支持浅色 / 深色（默认跟随系统，右上角可切换）。手机上「对话」和「回复建议」分成两页，各占满一屏，有新建议时页签上出现蓝点；开始按钮固定在屏幕底部，弹窗从底部滑出。
+
+**当前状态：本地可运行；没有填入真实凭据，没有部署公网，没有在你的手机和耳机上实测。模拟上游测试通过，不代表真实识别准确率或延迟。**
+
+## 先体验
+
+需要 Node.js 24。PowerShell 在项目目录执行：
+
+```powershell
+npm install
+npm run dev
+```
+
+打开 http://localhost:5173 ，点击「体验一段对话」。也可运行 `启动耳畔.ps1`。演示是明确标记的预设餐厅场景，不收麦克风、不调用 API；显示的两位人物和回复均为示例。系统合成语音会读取中文。
+
+## 接入你的 Claude API
+
+```powershell
+Copy-Item -LiteralPath .env.example -Destination .env
+notepad .env
+```
+
+如果 `.env` 已存在，不要覆盖，直接编辑。在文件中填写：
+
+```dotenv
+ANTHROPIC_API_KEY=你的Claude_API_Key
+CLAUDE_MODEL=claude-haiku-4-5
+ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
+DEEPGRAM_API_KEY=你的Deepgram_API_Key
+```
+
+保存后重启 `npm run dev`。网页设置会显示已配置状态。不要在聊天、截图或前端代码中放密钥。
+
+- Claude 是翻译和建议引擎。原生 Messages API 的 `x-api-key`、`anthropic-version: 2023-06-01`、SSE `text_delta` 已接入。若你用第三方网关，根地址以 `/v1` 结尾，并确保它支持 **Anthropic Messages 协议**；只有 OpenAI Chat Completions 协议的网关不能直接使用当前适配器。模型名按网关实际提供的填写。
+- 另需一个 [Deepgram API Key](https://console.deepgram.com/)，用于实时识别英语/意大利语、在同一会话区分说话人。Claude Key 不能代替语音服务 Key。
+- 中文播放和外语回复朗读使用浏览器/系统 TTS，无额外 TTS API。需系统安装相应语音包；音质取决于系统。合成语音并非真人或原说话人音色。
+- 如果只想听低延迟语音直译，可选填 `OPENAI_API_KEY`，选择「语音直译」。它用专用 WebRTC 翻译 API，**不提供说话人区分**，本项目也不承诺保留原音色。该分支未用真实账户验证。
+
+## 在华为手机上使用
+
+电脑 `localhost` 仅用于电脑预览。手机访问 `http://电脑局域网IP:5173` 通常不能请求麦克风；必须使用 **HTTPS**（或受信任的本地 HTTPS）。
+
+正式部署流程：
+
+1. 在有稳定外网的服务器放置项目，配置 `.env`，另设置随机的 `APP_ACCESS_TOKEN`。
+2. `npm ci` → `npm run build` → `npm start`。生产模式未配置口令会拒绝启动。
+3. 用 Caddy/Nginx 通过 HTTPS 域名反向代理 5173，保留 WebSocket Upgrade。参考 `Caddyfile.example`。可用 Docker 构建运行，下方给出示例。
+4. 手机 Chrome 打开 HTTPS 地址，在「偏好与连接」输入访问口令。在手机系统连接华为耳机，点「测试耳机」。
+5. 选择麦克风后开始真实翻译。手机放到对方附近；操作系统可能强制使用蓝牙麦克风。输入和输出能否分别控制需实机验证。
+6. Chrome 菜单 →「安装应用」或「添加到主屏幕」。安装依赖浏览器、系统和站点条件。使用时保持前台和屏幕常亮；PWA 不保证锁屏/后台持续录音。
+
+Docker 示例（服务器）：
+
+```sh
+docker build -t lingo-live .
+docker run -d --restart unless-stopped --name lingo-live --env-file .env -p 127.0.0.1:5173:5173 lingo-live
+```
+
+这需要支持长连接的 Node 服务。纯静态托管不承载本项目后端；仅将 `dist` 上传到静态网站不能启用真实模式。部署前应确认服务地区、网络连通性和 API 账户额度；浏览器能联网不代表服务器能访问所有供应商。
+
+## 已实现
+
+- AudioWorklet 连续 PCM16 收音；不等整段录音结束才提交。
+- Nova-3 多语言识别、临时字幕、逐词说话人标签；按说话人变化拆成 A/B/A 段。未知标签显示未分配，不猜身份。
+- Claude 简体中文流式翻译，保留最近上下文；中文 TTS 自动播报可静音。播报排队过多时提示并转到最新译文，完整文字保留。
+- 不同人物颜色、会话内重命名；自然/礼貌/简短三种回复，中文意图输入，复制和外语合成朗读。「帮我说」自动暂停收音，手动继续。
+- 翻译与建议独立；建议取消旧请求并在 700ms 内合并更新，翻译队列最多积压 12 段，超过则停止并提示。
+- 正确释放麦克风、WebSocket、AudioContext 和 Wake Lock；断线可重新开始。不会悄悄重连后沿用错误的说话人编号。
+- 结束时给识别服务发送 CloseStream，等待尾部翻译后关闭。前端最多等 20 秒，超时释放资源；可能未完成的字幕会明确标记。
+- 用户主动保存后最多 20 场记录留在当前浏览器，可导出 TXT、逐条删除；不持久保存原始音频。
+- PWA manifest、192/512 PNG 图标、生产 Service Worker；首次在线加载后可缓存页面壳，离线不能翻译。
+- 服务端密钥、访问口令、同源 WebSocket 校验、请求限速、队列和连接数量限制。适合个人试用；公开多用户产品仍需账户、配额和计费隔离。
+
+## 验证
+
+```powershell
+npm test
+npm run build
+node scripts/smoke.mjs
+node scripts/check-live-ui.mjs
+node scripts/check-pwa.mjs
+```
+
+浏览器脚本需要安装 Google Chrome，`smoke` / `check-live-ui` 需要 5173 开发服务已运行；`check-pwa` 会自行启动 5175 生产服务，先执行 build。若使用其他环境，调整脚本的 `channel: 'chrome'`。
+
+后端测试用本地假 Claude / 假 Deepgram，不消耗额度：验证音频二进制发送、说话人分段、中文流式合并、鉴权、建议和结束收尾。浏览器测试检查桌面/390px 手机布局、演示、暂停恢复、回复、历史保存、配置缺失提示、无横向溢出和无页面异常。截图在 `artifacts/`。
+
+`check-live-ui` 用 Chrome 假麦克风和模拟 WebSocket 验证实际 AudioWorklet 发送、快速连续字幕事件、暂停禁用音轨、结束释放音轨，不连接真实供应商。`check-pwa` 验证生产图标、第一次安装的脚本/样式缓存，以及离线页面与预设演示。
+
+实机需再测：安静 / 噪声、同一人连续说话 / 两人交替 / 两人重叠、英语 / 意大利语 / 混说、拒绝麦克风权限、耳机断开、弱网、锁屏切回、停止后的麦克风指示器。建议各采集 20 次测 p50/p95；当前没有可报告的真实延迟或声纹准确率。
+
+详细原理与调研依据见 [技术路线与调研](docs/技术路线与调研.md)。

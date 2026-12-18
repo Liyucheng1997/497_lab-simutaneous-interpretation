@@ -1,0 +1,5 @@
+# 将 lingo.example.com 改成你的域名。DNS 需先解析到服务器。
+lingo.example.com {
+    encode gzip
+    reverse_proxy 127.0.0.1:5173
+}

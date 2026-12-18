@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { WebSocket, WebSocketServer } from 'ws';
+
+test('authenticated audio → diarization → streamed translation → graceful drain; no real providers', { timeout: 20000 }, async t => {
+  let audioReceived = false, requests = 0;
+  const mock = createServer(async (req, res) => {
+    let body = ''; for await (const chunk of req) body += chunk;
+    const request = JSON.parse(body); requests++;
+    assert.equal(req.headers['x-api-key'], 'fake-claude');
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const out = request.system.includes('JSON 数组') ? JSON.stringify(Array.from({length: 3}, () => ({zh:'可以看看菜单吗？',text:'May I see the menu?',language:'en'}))) : '晚上好，请问几位？';
+    for (const text of [out.slice(0, 3), out.slice(3)]) res.write(`data: ${JSON.stringify({type:'content_block_delta',delta:{type:'text_delta',text}})}\n\n`);
+    res.end('data: {"type":"message_stop"}\n\n');
+  });
+  const dg = new WebSocketServer({ server: mock });
+  dg.on('connection', (ws, req) => {
+    assert.ok(req.url.includes('diarize_model=latest'));
+    assert.ok(req.url.includes('sample_rate=48000'));
+    ws.on('message', (data, binary) => {
+      if (binary && !audioReceived) {
+        audioReceived = true;
+        ws.send(JSON.stringify({type:'Results',is_final:false,channel:{alternatives:[{transcript:'Good evening'}]}}));
+        ws.send(JSON.stringify({type:'Results',is_final:true,channel:{alternatives:[{transcript:'Good evening. Ciao!',words:[{punctuated_word:'Good evening.',speaker:0,language:'en'},{punctuated_word:'Ciao!',speaker:1,language:'it'}]}]}}));
+      } else if (!binary && JSON.parse(data).type === 'CloseStream') ws.close();
+    });
+  });
+  mock.listen(0, '127.0.0.1'); await once(mock, 'listening');
+  const mockPort = mock.address().port;
+  const probe = createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening'); const port = probe.address().port; await new Promise(r => probe.close(r));
+  const child = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { ...process.env, PORT: String(port), ANTHROPIC_API_KEY:'fake-claude', ANTHROPIC_BASE_URL:`http://127.0.0.1:${mockPort}/v1`, DEEPGRAM_API_KEY:'fake-dg', DEEPGRAM_WS_URL:`ws://127.0.0.1:${mockPort}/listen`, APP_ACCESS_TOKEN:'test-only-token' }, stdio:['ignore','pipe','pipe'] });
+  t.after(() => { child.kill(); for (const ws of dg.clients) ws.terminate(); dg.close(); mock.close(); });
+  await new Promise((resolve,reject) => { child.stdout.on('data', chunk => { if (chunk.toString().includes('Lingo')) resolve(); }); child.on('exit', code => reject(new Error('Server exited: '+code))); });
+  const config = await fetch(`http://127.0.0.1:${port}/api/config`).then(r => r.json());
+  assert.equal(config.claude, true); assert.equal('key' in config, false);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+  const denied = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});
+  const deniedMessage = once(denied, 'message'); await once(denied,'open'); denied.send(JSON.stringify({type:'start',token:'wrong',sampleRate:48000})); assert.equal(JSON.parse((await deniedMessage)[0]).type,'error');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});
+  t.after(() => ws.terminate());
+  const events = [];
+  const ended = new Promise((resolve,reject) => {
+    ws.on('error',reject);
+    ws.on('message', raw => { const event = JSON.parse(raw); events.push(event);
+      if (event.type === 'ready') ws.send(Buffer.alloc(4096));
+      if (events.filter(e => e.type === 'translation_done').length === 2 && event.type === 'translation_done') ws.send(JSON.stringify({type:'stop'}));
+      if (event.type === 'ended') resolve();
+    });
+  });
+  await once(ws,'open'); ws.send(JSON.stringify({type:'start',token:'test-only-token',sampleRate:48000,language:'multi'})); await ended;
+  assert.equal(audioReceived,true);
+  assert.deepEqual(events.filter(e=>e.type==='utterance').map(e=>e.speaker),[0,1]);
+  assert.equal(events.filter(e=>e.type==='translation_done').length,2);
+  assert.ok(events.some(e=>e.type==='translation_delta' && e.delta==='晚上好'));
+  const replyResponse = await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({context:[{text:'hello',zh:'你好'}]})});
+  assert.equal(replyResponse.status,200); assert.equal((await replyResponse.json()).replies.length,3); assert.equal(requests,3);
+});

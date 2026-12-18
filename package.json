@@ -1,0 +1,14 @@
+{
+  "name": "lingo-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.mjs",
+    "build": "tsc -b && vite build",
+    "start": "node server/index.mjs --production",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": { "@vitejs/plugin-react": "latest", "vite": "latest", "typescript": "latest", "react": "latest", "react-dom": "latest", "lucide-react": "latest", "express": "latest", "ws": "latest", "dotenv": "latest" },
+  "devDependencies": { "@types/react": "latest", "@types/react-dom": "latest", "@types/node": "latest", "@playwright/test": "latest" }
+}
