@@ -23,3 +23,29 @@ test('reply validation rejects malformed or unsupported spoken language', () => 
   assert.throws(() => parseReplies('[{"zh":"你好","text":"hi","language":"xx"}]'));
   assert.equal(parseReplies('```json\n' + JSON.stringify(Array.from({ length: 3 }, () => ({ zh: '你好', text: 'hello', language: 'en' }))) + '\n```')[0].tone, '自然回应');
 });
+
+test('TTS voice selection only accepts Flux voices of the requested language', async () => {
+  const { ttsModel } = await import('../server/core.mjs');
+  assert.equal(ttsModel('zh', undefined, {}), 'flux-lijuan-zh');
+  assert.equal(ttsModel('zh', 'flux-haoran-zh', {}), 'flux-haoran-zh');
+  assert.equal(ttsModel('it', 'flux-haoran-zh', {}), 'flux-chiara-it', 'wrong-language voice is ignored');
+  assert.equal(ttsModel('en', 'aura-2-thalia-en&callback=http://evil', { DEEPGRAM_TTS_VOICE_EN: 'flux-jordan-en' }), 'flux-jordan-en');
+  assert.equal(ttsModel('xx', undefined, {}), 'flux-lijuan-zh');
+});
+test('PCM offset skips a WAV header and passes raw PCM through', async () => {
+  const { pcmOffset } = await import('../server/core.mjs');
+  const header = Buffer.alloc(44); header.write('RIFF', 0, 'latin1'); header.write('WAVEfmt ', 8, 'latin1'); header.write('data', 36, 'latin1');
+  assert.equal(pcmOffset(Buffer.concat([header, Buffer.alloc(100, 7)])), 44);
+  assert.equal(pcmOffset(header.subarray(0, 20)), -1, 'waits for the rest of the header');
+  assert.equal(pcmOffset(Buffer.alloc(64, 7)), 0);
+  assert.equal(pcmOffset(Buffer.alloc(4, 7)), -1);
+  assert.equal(pcmOffset(Buffer.alloc(4, 7), true), 0);
+});
+
+test('Claude base URL gets /v1 only when no path was given', async () => {
+  const { apiBase } = await import('../server/core.mjs');
+  assert.equal(apiBase(undefined), 'https://api.anthropic.com/v1');
+  assert.equal(apiBase('https://api.anthropic.com/'), 'https://api.anthropic.com/v1');
+  assert.equal(apiBase('https://api.anthropic.com/v1/'), 'https://api.anthropic.com/v1');
+  assert.equal(apiBase('https://gateway.example/anthropic/v1'), 'https://gateway.example/anthropic/v1');
+});

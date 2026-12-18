@@ -1,8 +1,8 @@
-import { sseData, parseReplies } from './core.mjs';
+import { sseData, parseReplies, apiBase } from './core.mjs';
 
 export async function claude(system, input, { onDelta, signal, maxTokens = 700, timeoutMs = 25000 } = {}) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('请先在服务器 .env 配置 ANTHROPIC_API_KEY。');
-  const response = await fetch(`${(process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com/v1').replace(/\/$/, '')}/messages`, {
+  const response = await fetch(`${apiBase(process.env.ANTHROPIC_BASE_URL)}/messages`, {
     method: 'POST', signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
     headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: process.env.CLAUDE_MODEL || 'claude-haiku-4-5', system, max_tokens: maxTokens, stream: true, messages: [{ role: 'user', content: input }] }),

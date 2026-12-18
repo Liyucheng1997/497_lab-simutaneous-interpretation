@@ -6,9 +6,15 @@ import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 
 test('authenticated audio → diarization → streamed translation → graceful drain; no real providers', { timeout: 20000 }, async t => {
-  let audioReceived = false, requests = 0;
+  let audioReceived = false, requests = 0, spoken = null;
   const mock = createServer(async (req, res) => {
     let body = ''; for await (const chunk of req) body += chunk;
+    if (req.url.startsWith('/v2/speak')) {
+      // 假 Flux TTS：故意带 WAV 头并分两块返回，验证服务端剥掉文件头、逐块转发。
+      spoken = { url: req.url, auth: req.headers.authorization, text: JSON.parse(body).text };
+      const header = Buffer.alloc(44); header.write('RIFF', 0, 'latin1'); header.write('WAVEfmt ', 8, 'latin1'); header.write('data', 36, 'latin1');
+      res.writeHead(200, { 'Content-Type': 'audio/wav' }); res.write(Buffer.concat([header, Buffer.alloc(10, 1)])); await new Promise(r => setTimeout(r, 30)); return res.end(Buffer.alloc(6, 2));
+    }
     const request = JSON.parse(body); requests++;
     assert.equal(req.headers['x-api-key'], 'fake-claude');
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -31,11 +37,11 @@ test('authenticated audio → diarization → streamed translation → graceful 
   mock.listen(0, '127.0.0.1'); await once(mock, 'listening');
   const mockPort = mock.address().port;
   const probe = createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening'); const port = probe.address().port; await new Promise(r => probe.close(r));
-  const child = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { ...process.env, PORT: String(port), ANTHROPIC_API_KEY:'fake-claude', ANTHROPIC_BASE_URL:`http://127.0.0.1:${mockPort}/v1`, DEEPGRAM_API_KEY:'fake-dg', DEEPGRAM_WS_URL:`ws://127.0.0.1:${mockPort}/listen`, APP_ACCESS_TOKEN:'test-only-token' }, stdio:['ignore','pipe','pipe'] });
+  const child = spawn(process.execPath, ['server/index.mjs', '--production'], { env: { ...process.env, PORT: String(port), ANTHROPIC_API_KEY:'fake-claude', ANTHROPIC_BASE_URL:`http://127.0.0.1:${mockPort}/v1`, DEEPGRAM_API_KEY:'fake-dg', DEEPGRAM_WS_URL:`ws://127.0.0.1:${mockPort}/listen`, DEEPGRAM_TTS_URL:`http://127.0.0.1:${mockPort}/v2/speak`, APP_ACCESS_TOKEN:'test-only-token' }, stdio:['ignore','pipe','pipe'] });
   t.after(() => { child.kill(); for (const ws of dg.clients) ws.terminate(); dg.close(); mock.close(); });
   await new Promise((resolve,reject) => { child.stdout.on('data', chunk => { if (chunk.toString().includes('Lingo')) resolve(); }); child.on('exit', code => reject(new Error('Server exited: '+code))); });
   const config = await fetch(`http://127.0.0.1:${port}/api/config`).then(r => r.json());
-  assert.equal(config.claude, true); assert.equal('key' in config, false);
+  assert.equal(config.claude, true); assert.equal(config.tts, true); assert.equal('key' in config, false);
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
   const denied = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});
   const deniedMessage = once(denied, 'message'); await once(denied,'open'); denied.send(JSON.stringify({type:'start',token:'wrong',sampleRate:48000})); assert.equal(JSON.parse((await deniedMessage)[0]).type,'error');
@@ -57,4 +63,11 @@ test('authenticated audio → diarization → streamed translation → graceful 
   assert.ok(events.some(e=>e.type==='translation_delta' && e.delta==='晚上好'));
   const replyResponse = await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({context:[{text:'hello',zh:'你好'}]})});
   assert.equal(replyResponse.status,200); assert.equal((await replyResponse.json()).replies.length,3); assert.equal(requests,3);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'你好'})})).status,401);
+  const speech = await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({text:'晚上好',language:'zh',voice:'flux-haoran-zh'})});
+  assert.equal(speech.status,200); assert.match(speech.headers.get('content-type'),/audio\/l16/);
+  assert.deepEqual(Buffer.from(await speech.arrayBuffer()), Buffer.concat([Buffer.alloc(10,1),Buffer.alloc(6,2)]), 'WAV header stripped, PCM forwarded intact');
+  assert.equal(spoken.auth,'Token fake-dg'); assert.equal(spoken.text,'晚上好');
+  const sent = new URL(spoken.url,'http://x').searchParams; assert.equal(sent.get('model'),'flux-haoran-zh'); assert.equal(sent.get('encoding'),'linear16'); assert.equal(sent.get('container'),'none'); assert.equal(sent.get('sample_rate'),'24000');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({text:'  '})})).status,400);
 });

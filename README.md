@@ -43,7 +43,8 @@ DEEPGRAM_API_KEY=你的Deepgram_API_Key
 
 - Claude 是翻译和建议引擎。原生 Messages API 的 `x-api-key`、`anthropic-version: 2023-06-01`、SSE `text_delta` 已接入。若你用第三方网关，根地址以 `/v1` 结尾，并确保它支持 **Anthropic Messages 协议**；只有 OpenAI Chat Completions 协议的网关不能直接使用当前适配器。模型名按网关实际提供的填写。
 - 另需一个 [Deepgram API Key](https://console.deepgram.com/)，用于实时识别英语/意大利语、在同一会话区分说话人。Claude Key 不能代替语音服务 Key。
-- 中文播放和外语回复朗读使用浏览器/系统 TTS，无额外 TTS API。需系统安装相应语音包；音质取决于系统。合成语音并非真人或原说话人音色。
+- 配了 Deepgram Key 后，中文播报和外语回复朗读默认走 **Deepgram Flux TTS**（`/v2/speak`，和识别共用同一个 Key，按字符计费）：服务端转发 24kHz PCM，前端边收边播。可在「偏好与连接」里换中文声音，或切回系统语音；云端出错时自动退回系统语音。中文声音在 Deepgram 文档里标为 Early Access，**尚未用真实 Key 试听**。英语 / 意大利语声音可用 `DEEPGRAM_TTS_VOICE_EN` / `DEEPGRAM_TTS_VOICE_IT` 指定。
+- 没配 Deepgram Key 或在演示模式下，使用浏览器 / 系统 TTS，需系统安装相应语音包，音质取决于系统。合成语音并非真人或原说话人音色。
 - 如果只想听低延迟语音直译，可选填 `OPENAI_API_KEY`，选择「语音直译」。它用专用 WebRTC 翻译 API，**不提供说话人区分**，本项目也不承诺保留原音色。该分支未用真实账户验证。
 
 ## 在华为手机上使用
@@ -72,7 +73,7 @@ docker run -d --restart unless-stopped --name lingo-live --env-file .env -p 127.
 
 - AudioWorklet 连续 PCM16 收音；不等整段录音结束才提交。
 - Nova-3 多语言识别、临时字幕、逐词说话人标签；按说话人变化拆成 A/B/A 段。未知标签显示未分配，不猜身份。
-- Claude 简体中文流式翻译，保留最近上下文；中文 TTS 自动播报可静音。播报排队过多时提示并转到最新译文，完整文字保留。
+- Claude 简体中文流式翻译，保留最近上下文；中文自动播报（Deepgram 自然语音或系统语音）可静音。播报排队过多时提示并转到最新译文，完整文字保留。
 - 不同人物颜色、会话内重命名；自然/礼貌/简短三种回复，中文意图输入，复制和外语合成朗读。「帮我说」自动暂停收音，手动继续。
 - 翻译与建议独立；建议取消旧请求并在 700ms 内合并更新，翻译队列最多积压 12 段，超过则停止并提示。
 - 正确释放麦克风、WebSocket、AudioContext 和 Wake Lock；断线可重新开始。不会悄悄重连后沿用错误的说话人编号。
@@ -93,9 +94,9 @@ node scripts/check-pwa.mjs
 
 浏览器脚本需要安装 Google Chrome，`smoke` / `check-live-ui` 需要 5173 开发服务已运行；`check-pwa` 会自行启动 5175 生产服务，先执行 build。若使用其他环境，调整脚本的 `channel: 'chrome'`。
 
-后端测试用本地假 Claude / 假 Deepgram，不消耗额度：验证音频二进制发送、说话人分段、中文流式合并、鉴权、建议和结束收尾。浏览器测试检查桌面/390px 手机布局、演示、暂停恢复、回复、历史保存、配置缺失提示、无横向溢出和无页面异常。截图在 `artifacts/`。
+后端测试用本地假 Claude / 假 Deepgram，不消耗额度：验证音频二进制发送、说话人分段、中文流式合并、鉴权、建议、语音合成转发（剥掉 WAV 头、参数与鉴权）和结束收尾。浏览器测试检查桌面/390px 手机布局、演示、暂停恢复、回复、历史保存、配置缺失提示、无横向溢出和无页面异常。截图在 `artifacts/`。
 
-`check-live-ui` 用 Chrome 假麦克风和模拟 WebSocket 验证实际 AudioWorklet 发送、快速连续字幕事件、暂停禁用音轨、结束释放音轨，不连接真实供应商。`check-pwa` 验证生产图标、第一次安装的脚本/样式缓存，以及离线页面与预设演示。
+`check-live-ui` 用 Chrome 假麦克风和模拟 WebSocket 验证实际 AudioWorklet 发送、快速连续字幕事件、译文经模拟云端语音流式排进播放、暂停禁用音轨、结束释放音轨，不连接真实供应商。`check-pwa` 验证生产图标、第一次安装的脚本/样式缓存，以及离线页面与预设演示。
 
 实机需再测：安静 / 噪声、同一人连续说话 / 两人交替 / 两人重叠、英语 / 意大利语 / 混说、拒绝麦克风权限、耳机断开、弱网、锁屏切回、停止后的麦克风指示器。建议各采集 20 次测 p50/p95；当前没有可报告的真实延迟或声纹准确率。
 

@@ -2,11 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ArrowRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles, Copy, Check, X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun } from 'lucide-react';
 import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
-import { acquireMicrophone, say } from './audio';
+import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
+import type { CloudVoice } from './audio';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
-const initialConfig: Config = { claude: false, deepgram: false, realtime: false, authRequired: false };
+const initialConfig: Config = { claude: false, deepgram: false, realtime: false, tts: false, authRequired: false };
+const stored = (key: string) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
+// Deepgram Flux TTS 的中文声音（文档标注为 Early Access）。
+const zhVoices: [string, string][] = [['flux-lijuan-zh', '丽娟 · 女声 · 清晰悦耳'], ['flux-zhen-zh', '珍 · 女声 · 清晰礼貌'], ['flux-shufen-zh', '淑芬 · 女声 · 平静礼貌'], ['flux-wenjing-zh', '文静 · 女声 · 温暖气声'], ['flux-haoran-zh', '浩然 · 男声 · 清晰沉稳'], ['flux-jie-zh', '杰 · 男声 · 礼貌温暖'], ['flux-jian-zh', '健 · 男声 · 自信专业'], ['flux-wenbo-zh', '文博 · 男声 · 耐心沉稳'], ['flux-bo-zh', '波 · 男声 · 随和温暖'], ['flux-yawen-zh', '雅雯 · 女声 · 台湾国语'], ['flux-chiaying-zh', '佳颖 · 女声 · 台湾国语'], ['flux-yuting-zh', '雨婷 · 女声 · 台湾国语'], ['flux-kuanyu-zh', '冠宇 · 男声 · 台湾国语'], ['flux-manlok-zh', '文乐 · 男声 · 粤语']];
 type Resources = { stream?: MediaStream; audioContext?: AudioContext; node?: AudioWorkletNode; ws?: WebSocket; peer?: RTCPeerConnection; audio?: HTMLAudioElement; wake?: WakeLockSentinel; timer?: ReturnType<typeof setTimeout>; flushTimer?: ReturnType<typeof setTimeout>; flush?: () => void; cancelled?: boolean };
 export default function App() {
   const [config, setConfig] = useState(initialConfig);
@@ -36,11 +41,16 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const [pane, setPane] = useState<'talk' | 'reply'>('talk');
   const [fresh, setFresh] = useState(false);
+  const [voiceMode, setVoiceMode] = useState<'cloud' | 'system'>(() => stored('lingo-voice-mode') === 'system' ? 'system' : 'cloud');
+  const [zhVoice, setZhVoice] = useState(() => zhVoices.some(([id]) => id === stored('lingo-voice-zh')) ? stored('lingo-voice-zh') : zhVoices[0][0]);
   const resource = useRef<Resources>({});
   const rowsRef = useRef(rows); rowsRef.current = rows;
   const muteRef = useRef(muted); muteRef.current = muted;
   const demoRef = useRef(demo); demoRef.current = demo;
   const demoIndex = useRef(0);
+  // 配了 Deepgram Key 且选了「自然语音」时走云端；演示模式始终用系统语音，不调用付费 API。
+  const cloudVoice = useRef<CloudVoice | null>(null); cloudVoice.current = config.tts && voiceMode === 'cloud' ? { token, voice: zhVoice } : null;
+  const speak = (text: string, language: string, rate: number, replace = false, local = demoRef.current) => say(text, language, rate, setError, replace, local ? null : cloudVoice.current);
   const replyAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -65,7 +75,7 @@ export default function App() {
   useEffect(() => { if (!live || paused) return; const t = setInterval(() => setSeconds(s => s + 1), 1000); return () => clearInterval(t); }, [live, paused]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); } }, [toast]);
   useEffect(() => { transcript.current?.scrollTo({ top: transcript.current.scrollHeight, behavior: 'smooth' }); }, [rows, interim]);
-  useEffect(() => { if (muted) window.speechSynthesis?.cancel(); if (resource.current.audio) resource.current.audio.muted = muted; }, [muted]);
+  useEffect(() => { if (muted) stopSpeaking(); if (resource.current.audio) resource.current.audio.muted = muted; }, [muted]);
   useEffect(() => { if (!modal) return; const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setModal(null); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [modal]);
   useEffect(() => {
     if (!live || !demo || paused) return;
@@ -101,7 +111,7 @@ export default function App() {
     clearTimeout(r.timer); clearTimeout(r.flushTimer); r.flush?.(); r.node?.disconnect(); r.stream?.getTracks().forEach(t => t.stop());
     if (r.audioContext?.state !== 'closed') void r.audioContext?.close();
     r.ws?.close(); r.peer?.close(); if (r.audio) { r.audio.pause(); r.audio.srcObject = null; }
-    void r.wake?.release(); window.speechSynthesis?.cancel(); resource.current = {};
+    void r.wake?.release(); stopSpeaking(); resource.current = {};
   }
   async function requestWake() { const r = resource.current; try { if ('wakeLock' in navigator) { const wake = await navigator.wakeLock.request('screen'); if (r.cancelled) await wake.release(); else r.wake = wake; } } catch { /* visibility or platform can decline */ } }
   function finish() {
@@ -138,7 +148,7 @@ export default function App() {
   }
   async function startReal() {
     if ((mode === 'speakers' && (!config.claude || !config.deepgram)) || (mode === 'instant' && !config.realtime)) { setModal('settings'); setError(mode === 'speakers' ? '真实多人翻译需要配置 Claude 和 Deepgram。请按下方配置说明填写服务器 .env。' : '语音直译需要 OpenAI API Key。你现有的 Claude Key 可用于多人模式。'); return; }
-    cleanup(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
+    cleanup(); if (cloudVoice.current) unlockAudio(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
     const r: Resources = {}; resource.current = r;
     try {
       r.stream = await acquireMicrophone(deviceId);
@@ -171,7 +181,7 @@ export default function App() {
         if (msg.type === 'translation_done') {
           const next = rowsRef.current.map(row => row.id === msg.id ? { ...row, zh: msg.zh, pending: false } : row);
           rowsRef.current = next; setRows(next);
-          if (!muteRef.current) say(msg.zh, 'zh', 1.08, setError);
+          if (!muteRef.current) speak(msg.zh, 'zh', 1.08);
           if (replyTimer.current) clearTimeout(replyTimer.current);
           replyTimer.current = setTimeout(() => void makeReplies('', next), 700);
         }
@@ -223,7 +233,7 @@ export default function App() {
     if (r.peer.connectionState === 'connected') setStatus('live');
     r.timer = setTimeout(() => { if (r.peer?.connectionState !== 'connected' && !r.cancelled) { setError('WebRTC 连接超时，请检查网络。'); finish(); } }, 20000);
   }
-  function togglePause() { setPaused(p => { resource.current.stream?.getAudioTracks().forEach(t => t.enabled = p); if (!p) window.speechSynthesis?.cancel(); return !p; }); }
+  function togglePause() { setPaused(p => { resource.current.stream?.getAudioTracks().forEach(t => t.enabled = p); if (!p) stopSpeaking(); return !p; }); }
   function save() {
     if (!rows.length) { setToast('还没有可以保存的对话。'); return; }
     const next = [{ at: new Date().toLocaleString('zh-CN'), rows }, ...saved].slice(0, 20);
@@ -333,7 +343,7 @@ export default function App() {
                   <p className="source-text">{row.text}</p>
                   <p className={`translated-text ${row.pending ? 'typing' : ''}`}>{row.zh || (row.error ? '翻译未完成' : '正在翻译…')}</p>
                   {row.error && <small className="row-error">{row.error}</small>}
-                  <button className="inline-play" aria-label="播放中文翻译" disabled={!row.zh || row.pending} onClick={() => say(row.zh, 'zh', 1.05, setError, true)}><Volume2 size={14}/> 中文播报</button>
+                  <button className="inline-play" aria-label="播放中文翻译" disabled={!row.zh || row.pending} onClick={() => speak(row.zh, 'zh', 1.05, true)}><Volume2 size={14}/> 中文播报</button>
                 </div>
               </article>)}
               {interim && <div className="interim"><AudioLines size={16}/><span>{interim}</span><i/></div>}
@@ -359,7 +369,7 @@ export default function App() {
                 <div className="reply-actions">
                   <span>{label(reply.language)}</span>
                   <button className="icon-btn" onClick={() => copy(reply, i)} aria-label={`复制${reply.tone}`}>{copied === i ? <Check size={16}/> : <Copy size={16}/>}</button>
-                  <button className="btn btn-sm speak-reply" onClick={() => { if (occupied && !paused) { setPaused(true); resource.current.stream?.getAudioTracks().forEach(t => t.enabled = false); } say(reply.text, reply.language, 0.94, setError, true); setToast('正在用合成语音朗读回复；收音已暂停，听完后可继续。'); }}><Volume2 size={14}/> 帮我说</button>
+                  <button className="btn btn-sm speak-reply" onClick={() => { if (occupied && !paused) { setPaused(true); resource.current.stream?.getAudioTracks().forEach(t => t.enabled = false); } speak(reply.text, reply.language, 0.94, true); setToast('正在朗读回复；收音已暂停，听完后可继续。'); }}><Volume2 size={14}/> 帮我说</button>
                 </div>
               </article>) : <div className={`empty-state ${busy ? 'thinking' : ''}`}>
                 <Sparkles size={34} strokeWidth={1.4}/>
@@ -403,14 +413,16 @@ export default function App() {
           <label>输入设备<select className="input" value={deviceId} disabled={occupied} onChange={e => setDeviceId(e.target.value)}><option value="">跟随系统默认麦克风</option>{devices.map((d, i) => <option value={d.deviceId} key={d.deviceId}>{d.label || `麦克风 ${i + 1}`}</option>)}</select></label>
           <div className="setting-buttons">
             <button className="btn" onClick={() => void loadDevices()} disabled={occupied}>检测麦克风</button>
-            <button className="btn" onClick={() => { say('你好，我是耳畔。现在你可以听见中文翻译了。', 'zh', 1, setError, true); void resource.current.audio?.play().catch(() => {}); }}>测试耳机 <Volume2 size={14}/></button>
+            <button className="btn" onClick={() => { speak('你好，我是耳畔。现在你可以听见中文翻译了。', 'zh', 1, true, false); void resource.current.audio?.play().catch(() => {}); }}>测试耳机 <Volume2 size={14}/></button>
           </div>
-          <small>建议手机靠近对方。测试声音确认来自耳机后，再开始对话。合成语音依赖系统语言包；可在系统设置中安装中文、英语和意大利语语音。</small>
+          <div className="setting-row"><span>播报声音</span><div className="seg" role="group" aria-label="播报声音"><button className={config.tts && voiceMode === 'cloud' ? 'active' : ''} disabled={!config.tts} onClick={() => { setVoiceMode('cloud'); remember('lingo-voice-mode', 'cloud'); }}>自然语音</button><button className={!config.tts || voiceMode === 'system' ? 'active' : ''} onClick={() => { stopSpeaking(); setVoiceMode('system'); remember('lingo-voice-mode', 'system'); }}>系统语音</button></div></div>
+          {config.tts && voiceMode === 'cloud' && <label>中文声音<select className="input" value={zhVoice} onChange={e => { setZhVoice(e.target.value); remember('lingo-voice-zh', e.target.value); }}>{zhVoices.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>}
+          <small>{config.tts ? '自然语音由 Deepgram 合成，按字符计费；换声音后点「测试耳机」试听。出错时自动退回系统语音。演示模式始终使用系统语音。' : '配置 Deepgram Key 后可使用更自然的云端语音；现在用的是系统语音，音质取决于系统语言包。'}建议手机靠近对方，测试声音确认来自耳机后，再开始对话。</small>
         </div>
         <div className="setting-section">
           <h4><Zap size={16}/> 服务连接</h4>
           <div className="service-row"><span>Claude · 翻译与建议</span><b className={config.claude ? 'ready' : 'todo'}>{config.claude ? '已配置' : '待配置'}</b></div>
-          <div className="service-row"><span>Deepgram · 识别与多人区分</span><b className={config.deepgram ? 'ready' : 'todo'}>{config.deepgram ? '已配置' : '待配置'}</b></div>
+          <div className="service-row"><span>Deepgram · 识别、多人区分与自然语音</span><b className={config.deepgram ? 'ready' : 'todo'}>{config.deepgram ? '已配置' : '待配置'}</b></div>
           <div className="service-row"><span>OpenAI · 可选语音直译</span><b className={config.realtime ? 'ready' : ''}>{config.realtime ? '已配置' : '未启用'}</b></div>
           <p className="config-note">在项目目录复制 <code>.env.example</code> 为 <code>.env</code>，填写 <code>ANTHROPIC_API_KEY</code> 与 <code>DEEPGRAM_API_KEY</code>，重启服务即可。Claude 网关可通过 <code>ANTHROPIC_BASE_URL</code> 和 <code>CLAUDE_MODEL</code> 配置。密钥请勿发送到聊天里。</p>
         </div>

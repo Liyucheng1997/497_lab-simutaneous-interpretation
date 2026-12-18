@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { speakerSegments, safeError } from './core.mjs';
+import { speakerSegments, safeError, ttsModel, pcmOffset } from './core.mjs';
 import { translate, suggest } from './ai.mjs';
 
 const app = express();
@@ -19,13 +19,14 @@ function authorized(token) {
   const a = Buffer.from(String(token || '')), b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-app.get('/api/config', (_req, res) => res.json({ claude: !!process.env.ANTHROPIC_API_KEY, deepgram: !!process.env.DEEPGRAM_API_KEY, realtime: !!process.env.OPENAI_API_KEY, authRequired: !!process.env.APP_ACCESS_TOKEN }));
+app.get('/api/config', (_req, res) => res.json({ claude: !!process.env.ANTHROPIC_API_KEY, deepgram: !!process.env.DEEPGRAM_API_KEY, realtime: !!process.env.OPENAI_API_KEY, tts: !!process.env.DEEPGRAM_API_KEY, authRequired: !!process.env.APP_ACCESS_TOKEN }));
 app.use('/api', (req, res, next) => authorized(req.headers.authorization?.replace(/^Bearer /, '')) ? next() : res.status(401).json({ error: '请输入正确的访问口令。' }));
 const rates = new Map();
 app.use('/api', (req, res, next) => {
-  const now = Date.now(), key = req.socket.remoteAddress, state = rates.get(key);
+  // 朗读每句话都要请求一次，单独计数，避免挤占翻译建议的额度。
+  const speak = req.path === '/speak', now = Date.now(), key = `${req.socket.remoteAddress}|${speak ? 'speak' : 'api'}`, state = rates.get(key);
   if (!state || now - state.at > 60000) rates.set(key, { at: now, count: 1 });
-  else if (++state.count > 30) return res.status(429).json({ error: '请求过于频繁，请稍后重试。' });
+  else if (++state.count > (speak ? 90 : 30)) return res.status(429).json({ error: '请求过于频繁，请稍后重试。' });
   next();
 });
 setInterval(() => { for (const [k,v] of rates) if (Date.now() - v.at > 60000) rates.delete(k); }, 60000).unref();
@@ -35,6 +36,33 @@ app.post('/api/replies', async (req, res) => {
     if (!Array.isArray(req.body.context) || req.body.context.length > 12 || JSON.stringify(req.body).length > 16000) return res.status(400).json({ error: '对话内容过长或格式不正确。' });
     res.json({ replies: await suggest(req.body.context, String(req.body.intent || '').slice(0, 1000), controller.signal) });
   } catch (e) { if (!res.destroyed) res.status(502).json({ error: safeError(e) }); }
+});
+app.post('/api/speak', async (req, res) => {
+  if (!process.env.DEEPGRAM_API_KEY) return res.status(400).json({ error: '自然语音需要配置 DEEPGRAM_API_KEY，当前使用系统语音。' });
+  const text = String(req.body.text || '').trim().slice(0, 1200);
+  if (!text) return res.status(400).json({ error: '没有可朗读的文字。' });
+  const language = ['zh', 'en', 'it'].includes(req.body.language) ? req.body.language : 'zh';
+  const controller = new AbortController(); res.on('close', () => controller.abort());
+  try {
+    // Flux TTS：裸 16 位 PCM、24kHz，边合成边返回，前端可以边收边播。
+    const params = new URLSearchParams({ model: ttsModel(language, req.body.voice), encoding: 'linear16', container: 'none', sample_rate: '24000' });
+    const upstream = await fetch(`${process.env.DEEPGRAM_TTS_URL || 'https://api.deepgram.com/v2/speak'}?${params}`, {
+      method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+      headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+    });
+    if (!upstream.ok || !upstream.body) { await upstream.body?.cancel(); throw new Error(`Deepgram 语音合成返回 ${upstream.status}。${upstream.status === 401 || upstream.status === 403 ? '请检查 API Key 和项目权限。' : upstream.status === 429 ? '并发或额度受限。' : '请检查声音名称和服务可用性。'}`); }
+    res.set({ 'Content-Type': 'audio/l16;rate=24000;channels=1', 'Cache-Control': 'no-store' });
+    let head = Buffer.alloc(0), started = false;
+    for await (const chunk of upstream.body) {
+      if (started) { res.write(chunk); continue; }
+      head = Buffer.concat([head, chunk]);
+      const offset = pcmOffset(head);
+      if (offset < 0) continue;
+      started = true; if (head.length > offset) res.write(head.subarray(offset));
+    }
+    if (!started && head.length) res.write(head.subarray(pcmOffset(head, true)));
+    res.end();
+  } catch (e) { if (res.headersSent) res.destroy(); else if (!res.destroyed) res.status(502).json({ error: safeError(e) }); }
 });
 app.post('/api/realtime-session', async (_req, res) => {
   if (!process.env.OPENAI_API_KEY) return res.status(400).json({ error: '语音直译需配置 OPENAI_API_KEY；多人模式使用 Claude + Deepgram。' });
@@ -59,7 +87,7 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws));
 });
 wss.on('connection', client => {
-  let upstream, keepAlive, ending = false, started = false, processing = false, seq = 0;
+  let upstream, keepAlive, ending = false, started = false, processing = false, seq = 0, fixedLanguage = '';
   const queue = [], history = [], controller = new AbortController();
   const send = data => { if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(data)); };
   const fail = e => send({ type: 'error', error: safeError(e) });
@@ -98,7 +126,8 @@ wss.on('connection', client => {
       started = true; clearTimeout(authTimer);
       const rate = Number(msg.sampleRate);
       if (![16000, 24000, 44100, 48000, 96000].includes(rate)) throw new Error('不支持当前麦克风采样率。');
-      const params = new URLSearchParams({ model: 'nova-3', language: ['en', 'it'].includes(msg.language) ? msg.language : 'multi', diarize_model: 'latest', smart_format: 'true', interim_results: 'true', endpointing: '300', encoding: 'linear16', sample_rate: String(rate), channels: '1' });
+      fixedLanguage = ['en', 'it'].includes(msg.language) ? msg.language : '';   // 单一源语言时用它给字幕打语言标签
+      const params = new URLSearchParams({ model: 'nova-3', language: fixedLanguage || 'multi', diarize_model: 'latest', smart_format: 'true', interim_results: 'true', endpointing: '300', encoding: 'linear16', sample_rate: String(rate), channels: '1' });
       upstream = new WebSocket(`${process.env.DEEPGRAM_WS_URL || 'wss://api.deepgram.com/v1/listen'}?${params}`, { headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}` }, handshakeTimeout: 12000 });
       upstream.on('open', () => { send({ type: 'ready' }); keepAlive = setInterval(() => { if (upstream.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ type: 'KeepAlive' })); }, 5000); });
       upstream.on('message', raw => {
@@ -112,7 +141,7 @@ wss.on('connection', client => {
           send({ type: 'interim', text: '' });
           for (const segment of speakerSegments(alt.words, alt.transcript)) {
             if (queue.length >= 12) { fail(new Error('翻译速度跟不上语速，已停止以免累积延迟。请检查网络或改用语音直译。')); client.close(); return; }
-            queue.push({ ...segment, id: `u${++seq}`, receivedAt: Date.now() });
+            queue.push({ ...segment, language: segment.language === 'auto' && fixedLanguage ? fixedLanguage : segment.language, id: `u${++seq}`, receivedAt: Date.now() });
           }
           void drain();
         } catch { fail(new Error('语音数据格式异常，请重连。')); }

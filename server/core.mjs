@@ -38,3 +38,27 @@ export function safeError(error) {
   if (error?.name === 'TimeoutError') return '上游服务超时，请检查网络后重试。';
   return String(error?.message || '连接失败，请重试。').replace(/(?:sk-|dg_)[a-zA-Z0-9_-]+/g, '[redacted]').slice(0, 260);
 }
+
+const TTS_DEFAULTS = { zh: 'flux-lijuan-zh', en: 'flux-sienna-en', it: 'flux-chiara-it' };
+// 声音名只接受 Flux TTS 的 flux-{voice}-{language} 形式，且语言后缀必须与要朗读的语言一致。
+export function ttsModel(language, requested, env = process.env) {
+  const lang = language in TTS_DEFAULTS ? language : 'zh';
+  const pattern = new RegExp(`^flux-[a-z]{2,24}-${lang}$`);
+  for (const candidate of [requested, env[`DEEPGRAM_TTS_VOICE_${lang.toUpperCase()}`]]) if (typeof candidate === 'string' && pattern.test(candidate)) return candidate;
+  return TTS_DEFAULTS[lang];
+}
+
+// 返回裸 PCM 在缓冲区里的起始位置；-1 表示还要再等数据。上游若仍带 WAV 头就跳过它。
+export function pcmOffset(buffer, ended = false) {
+  if (buffer.length < 12) return ended ? 0 : -1;
+  if (buffer.toString('latin1', 0, 4) !== 'RIFF') return 0;
+  const data = buffer.indexOf('data', 12, 'latin1');
+  if (data !== -1 && buffer.length >= data + 8) return data + 8;
+  return ended || buffer.length > 4096 ? 0 : -1;
+}
+
+// Claude 接口根地址：只填了域名（没有路径）时补上 /v1，免得请求打到 /messages 得到 404。
+export function apiBase(value) {
+  const base = String(value || 'https://api.anthropic.com/v1').trim().replace(/\/+$/, '');
+  try { return new URL(base).pathname === '/' ? base + '/v1' : base; } catch { return base; }
+}
