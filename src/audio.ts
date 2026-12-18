@@ -69,7 +69,7 @@ function sayCloud(ctx: AudioContext, text: string, language: string, rate: numbe
   cloudPlaying++;
   const finish = () => { if (generation === voiceGeneration) cloudPlaying = Math.max(0, cloudPlaying - 1); done(); };
   // 请求立刻发出，播放按顺序排队：前一句的音频排完才轮到后一句。
-  const pending = fetch('/api/speak', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}` }, body: JSON.stringify({ text, language, voice: language === 'zh' ? cloud.voice : undefined }) });
+  const pending = fetch('/api/speak', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cloud.token}` }, body: JSON.stringify({ text, language, speed: rate, voice: language === 'zh' ? cloud.voice : undefined }) });
   pending.catch(() => {});
   chain = chain.then(async () => {
     if (generation !== voiceGeneration) return;

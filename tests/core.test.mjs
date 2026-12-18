@@ -49,3 +49,9 @@ test('Claude base URL gets /v1 only when no path was given', async () => {
   assert.equal(apiBase('https://api.anthropic.com/v1/'), 'https://api.anthropic.com/v1');
   assert.equal(apiBase('https://gateway.example/anthropic/v1'), 'https://gateway.example/anthropic/v1');
 });
+
+test('TTS speed is clamped and snapped to the supported steps', async () => {
+  const { ttsSpeed } = await import('../server/core.mjs');
+  assert.equal(ttsSpeed(0.85), 0.85); assert.equal(ttsSpeed(0.87), 0.85); assert.equal(ttsSpeed(3), 1.5); assert.equal(ttsSpeed(0.1), 0.5);
+  assert.equal(ttsSpeed(undefined), 1); assert.equal(ttsSpeed('fast'), 1); assert.equal(ttsSpeed(1.08), 1.1);
+});

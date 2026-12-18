@@ -48,6 +48,17 @@ try {
   await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile.png'});
   await mobile.getByRole('button',{name:'翻译 + 回复'}).click();
   await mobile.getByRole('button',{name:'朗读自然回应'}).waitFor();
+  // 口袋模式：全黑铺满屏幕、点一下不退出、长按才退出。
+  await mobile.getByRole('button',{name:'口袋模式',exact:true}).click();
+  const pocket = mobile.getByRole('dialog',{name:/口袋模式/});
+  await pocket.waitFor();
+  const black = await pocket.evaluate(el => { const box = el.getBoundingClientRect(); return { covers: box.left <= 0 && box.top <= 0 && box.right >= innerWidth - 1 && box.bottom >= innerHeight - 1, color: getComputedStyle(el).backgroundColor, onTop: document.elementFromPoint(innerWidth / 2, innerHeight - 20) === el || el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 20)) }; });
+  assert.deepEqual(black, { covers: true, color: 'rgb(0, 0, 0)', onTop: true }, 'pocket mode is a full black screen above everything');
+  await mobile.waitForTimeout(3600); await mobile.screenshot({path:'artifacts/mobile-pocket.png'});
+  await mobile.mouse.click(195, 400);
+  assert.equal(await pocket.count(), 1, 'a quick tap does not leave pocket mode');
+  await mobile.mouse.move(195, 400); await mobile.mouse.down(); await mobile.waitForTimeout(1500); await mobile.mouse.up();
+  assert.equal(await pocket.count(), 0, 'long press leaves pocket mode');
   await mobile.getByRole('button',{name:'结束翻译',exact:true}).click();
   await mobile.getByRole('button',{name:'打开设置'}).click();
   await mobile.getByRole('dialog').waitFor();
@@ -68,5 +79,5 @@ try {
   await noOverflow('dark');
   await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-dark.png'});
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, inline suggestions, translate-only switch, interface scale, save/history, missing-key state, settings, no overflow or page errors.');
+  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, inline suggestions, translate-only switch, pocket mode, interface scale, save/history, missing-key state, settings, no overflow or page errors.');
 } finally { await browser.close(); }

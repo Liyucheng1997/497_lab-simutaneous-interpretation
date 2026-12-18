@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun, Minus, Plus } from 'lucide-react';
+import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun, Minus, Plus, Ear, Lock } from 'lucide-react';
 import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
@@ -46,6 +46,9 @@ export default function App() {
   const [saved, setSaved] = useState<{ at: string; rows: Row[] }[]>(() => { try { return JSON.parse(localStorage.getItem('lingo-sessions') || '[]'); } catch { return []; } });
   const [installable, setInstallable] = useState<any>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const [whisper, setWhisper] = useState(() => stored('lingo-whisper') !== 'off');   // 耳语提词：译完把推荐回复慢速读到耳机里
+  const [pocket, setPocket] = useState(false);       // 口袋模式：全黑、锁触摸
+  const [pocketHint, setPocketHint] = useState(false);
   const [phase, setPhase] = useState('');   // 连接过程走到了哪一步
   const [replyOn, setReplyOn] = useState(() => stored('lingo-reply') !== 'off');
   const [uiScale, setUiScale] = useState(() => { const v = Number(stored('lingo-ui-scale')); return v >= 50 && v <= 130 ? v : 100; });   // 界面整体缩放，百分比
@@ -57,6 +60,9 @@ export default function App() {
   // 配了 Deepgram Key 就用它的自然语音（出错自动退回系统语音）；演示模式始终用系统语音，不调用付费 API。
   const cloudVoice = useRef<CloudVoice | null>(null); cloudVoice.current = config.tts ? { token } : null;
   const replyRef = useRef(replyOn); replyRef.current = replyOn;
+  const whisperRef = useRef(whisper); whisperRef.current = whisper;
+  const pocketTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pocketWake = useRef<WakeLockSentinel | null>(null);
   const speak = (text: string, language: string, rate: number, replace = false, local = demoRef.current) => say(text, language, rate, setError, replace, local ? null : cloudVoice.current);
   const replyAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -80,6 +86,7 @@ export default function App() {
     return () => { window.removeEventListener('beforeinstallprompt', handler); document.removeEventListener('visibilitychange', visible); cleanup(); replyAbort.current?.abort(); if (replyTimer.current) clearTimeout(replyTimer.current); };
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7'); }, [theme]);
+  useEffect(() => { if (replies.length && replyRef.current && whisperRef.current && !muteRef.current) speak(replies[0].text, replies[0].language, 0.85); }, [replies]);
   useEffect(() => { if (replies.length) offered.current = [...replies.map(r => r.text), ...offered.current].slice(0, 9); }, [replies]);
   useEffect(() => { document.documentElement.style.setProperty('--ui', String(uiScale / 100)); }, [uiScale]);
   useEffect(() => { if (!live || paused) return; const t = setInterval(() => setSeconds(s => s + 1), 1000); return () => clearInterval(t); }, [live, paused]);
@@ -91,6 +98,7 @@ export default function App() {
     box.scrollTo({ top: block && last ? Math.min(box.scrollHeight - box.clientHeight, last.offsetTop - 4) : box.scrollHeight, behavior: 'smooth' });
   }, [rows, interim, replies, busy]);
   useEffect(() => { if (muted) stopSpeaking(); if (resource.current.audio) resource.current.audio.muted = muted; }, [muted]);
+  useEffect(() => { if (!pocket) return; const key = (e: KeyboardEvent) => { if (e.key === 'Escape') exitPocket(); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [pocket]);
   useEffect(() => { if (!modal) return; const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setModal(null); }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [modal]);
   useEffect(() => {
     if (!live || !demo || paused) return;
@@ -275,6 +283,23 @@ export default function App() {
   function exportRows(data = rows) { const blob = new Blob([data.map(r => `${r.mine ? '我' : speakerName(r.speaker)} · ${r.time}\n${r.text}\n${r.mine ? '' : r.zh}${r.error ? '\n翻译失败：' + r.error : ''}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `耳畔-对话-${new Date().toISOString().slice(0, 10)}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   function toggleTheme() { const next = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('lingo-theme', next); } catch { /* private mode */ } setTheme(next); }
   async function install() { if (installable) { await installable.prompt(); setInstallable(null); } else { setModal('settings'); } }
+  function setWhisperMode(on: boolean) { setWhisper(on); remember('lingo-whisper', on ? 'on' : 'off'); if (!on) stopSpeaking(); else if (replies.length && !muteRef.current) speak(replies[0].text, replies[0].language, 0.85, true); }
+  // 口袋模式：屏幕全黑并锁住触摸，看起来像熄屏；网页应用熄屏会断收音，所以只能“看起来黑”。长按退出。
+  const pocketColor = (on: boolean) => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on || theme === 'dark' ? '#000000' : '#f5f5f7');
+  function flashPocketHint() { setPocketHint(true); if (pocketTimer.current) clearTimeout(pocketTimer.current); pocketTimer.current = setTimeout(() => setPocketHint(false), 2600); }
+  async function enterPocket() {
+    setPocket(true); flashPocketHint(); pocketColor(true); report('pocket on');
+    try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* 不支持全屏也没关系 */ }
+    try { if (!resource.current.wake && 'wakeLock' in navigator) pocketWake.current = await navigator.wakeLock.request('screen'); } catch { /* 平台可能拒绝 */ }
+  }
+  function exitPocket() {
+    setPocket(false); setPocketHint(false); pocketColor(false); if (pocketTimer.current) clearTimeout(pocketTimer.current); report('pocket off');
+    void pocketWake.current?.release(); pocketWake.current = null;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }
+  const pocketPress = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pocketDown = () => { flashPocketHint(); if (pocketPress.current) clearTimeout(pocketPress.current); pocketPress.current = setTimeout(exitPocket, 1200); };
+  const pocketUp = () => { if (pocketPress.current) clearTimeout(pocketPress.current); };
   function resize(step: number) { const next = Math.max(50, Math.min(130, uiScale + step)); setUiScale(next); remember('lingo-ui-scale', String(next)); }
   function markMe(speaker: number, auto: boolean, rowId?: string) {
     me.current.add(speaker);
@@ -355,6 +380,7 @@ export default function App() {
             <div className="panel-actions">
               <button className={`icon-btn ${muted ? 'is-muted' : ''}`} onClick={() => setMuted(v => !v)} aria-label={muted ? '开启中文自动播报' : '静音中文自动播报'}>{muted ? <VolumeX size={18}/> : <Volume2 size={18}/>}</button>
               <button aria-label="保存对话" className="icon-btn" onClick={save}><Download size={18}/></button>
+              <button aria-label="口袋模式" className="icon-btn" onClick={() => void enterPocket()}><Lock size={18}/></button>
             </div>
           </div>
           <div className="transcript-scroll" ref={transcript} role="log" aria-label="对话与翻译">
@@ -394,6 +420,7 @@ export default function App() {
               <div className="reply-head">
                 <Sparkles size={15} className="sparkle"/>
                 <strong>{busy ? '正在想怎么回…' : replies.length ? '可以这样回' : '等对方说完，告诉你怎么回'}</strong>
+                <button className={`whisper-toggle ${whisper ? 'on' : ''}`} aria-pressed={whisper} aria-label="耳语提词" title="译完后把推荐回复读到耳机里" onClick={() => setWhisperMode(!whisper)}><Ear size={14}/> 提词</button>
                 {replies.length > 0 && <button className="reply-refresh" disabled={busy} onClick={() => void makeReplies(intent)}><RefreshCw size={13} className={busy ? 'spin' : ''}/> 换一组</button>}
               </div>
               {replies.length > 0 && <div className="reply-list">{replies.map((reply, i) => <article className={`reply-card ${i === 0 ? 'recommended' : ''}`} key={`${reply.text}-${i}`}>
@@ -425,6 +452,7 @@ export default function App() {
       </section>
     </main>
     {toast && <div className="toast" role="status">{toast}</div>}
+    {pocket && <div className={`pocket ${pocketHint ? 'hint' : ''}`} role="dialog" aria-modal="true" aria-label="口袋模式，长按屏幕退出" onPointerDown={pocketDown} onPointerUp={pocketUp} onPointerCancel={pocketUp} onPointerLeave={pocketUp} onContextMenu={e => e.preventDefault()}><p>{statusLabel}{live && replyOn ? whisper ? ' · 提词开' : ' · 提词关' : ''}<br/>长按屏幕退出</p></div>}
     {modal && <div className="modal-backdrop" onClick={() => setModal(null)}><section className="modal" role="dialog" aria-modal="true" aria-label={modal === 'settings' ? '偏好与连接' : modal === 'history' ? '会话记录' : '使用指南'} onClick={e => e.stopPropagation()}>
       <div className="modal-header"><h2>{modal === 'settings' ? '偏好与连接' : modal === 'history' ? '会话记录' : '带上耳畔，走进世界'}</h2><button className="modal-x" aria-label="关闭弹窗" onClick={() => setModal(null)}><X size={16}/></button></div>
       {modal === 'settings' && <div className="modal-body settings-content">
@@ -445,6 +473,8 @@ export default function App() {
             <button className="btn" onClick={() => void loadDevices()} disabled={occupied}>检测麦克风</button>
             <button className="btn" onClick={() => { speak('你好，我是耳畔。现在你可以听见中文翻译了。', 'zh', 1, true, false); void resource.current.audio?.play().catch(() => {}); }}>测试耳机 <Volume2 size={14}/></button>
           </div>
+          <div className="setting-row"><span>耳语提词</span><div className="seg" role="group" aria-label="耳语提词"><button className={whisper ? 'active' : ''} onClick={() => setWhisperMode(true)}>开</button><button className={whisper ? '' : 'active'} onClick={() => setWhisperMode(false)}>关</button></div></div>
+          <small>译文读完后，把推荐的那句回复慢速读到耳机里，照着说就行。只在「翻译 + 回复」下生效。</small>
           <small>连上蓝牙耳机后声音跟随系统输出。先点「测试耳机」确认声音来自耳机，对话时把手机靠近对方。</small>
         </div>
         {config.realtime && <div className="setting-section">
@@ -470,7 +500,7 @@ export default function App() {
       </div>}
       {modal === 'guide' && <div className="modal-body guide-content">
         <div className="guide-intro"><span><Headphones size={26}/></span><h3>听懂世界，只需要几步。</h3><p>为面对面交流而设计，为自在表达而生。</p></div>
-        {[['1', '连接耳机，测试声音', '在「偏好与连接」里点「测试耳机」。对话时把手机放在对方附近，让对方的声音能被清楚收到。'], ['2', '点「开始实时翻译」', '默认自动识别英语和意大利语；对方只说一种语言时，在顶部选定它会更准。不同说话人用不同颜色，点名字可以改名。'], ['3', '看建议，或者只听翻译', '「翻译 + 回复」会在译文下面给出三种回法，也可以用中文说你想回什么；点右侧喇叭替你说出来，这时收音会暂停，说完点继续。只想听翻译就切到「只翻译」。'], ['4', '添加到手机桌面', '在「偏好与连接」→「添加到桌面」按提示操作。使用期间保持应用在前台；锁屏和切后台可能中断收音。']].map(([n, h, p]) => <div className="guide-step" key={n}><span>{n}</span><div><h4>{h}</h4><p>{p}</p></div></div>)}
+        {[['1', '连接耳机，测试声音', '在「偏好与连接」里点「测试耳机」。对话时把手机放在对方附近，让对方的声音能被清楚收到。'], ['2', '点「开始实时翻译」', '默认自动识别英语和意大利语；对方只说一种语言时，在顶部选定它会更准。不同说话人用不同颜色，点名字可以改名。'], ['3', '听提词，照着说', '「翻译 + 回复」会在译文下面给出三种回法；开着「提词」时，推荐的那句会慢速读到耳机里，照着说就行。你说的话可以点「是我」标出来，之后不再翻译。只想听翻译就切到「只翻译」。'], ['4', '口袋模式', '点对话框右上角的锁，屏幕变成全黑并锁住触摸，看起来像熄屏，手机可以放在桌上或拿在手里。长按屏幕约一秒退出。应用仍需保持在前台，真正锁屏会中断收音。'], ['5', '添加到手机桌面', '在「偏好与连接」→「添加到桌面」按提示操作。使用期间保持应用在前台；锁屏和切后台可能中断收音。']].map(([n, h, p]) => <div className="guide-step" key={n}><span>{n}</span><div><h4>{h}</h4><p>{p}</p></div></div>)}
         <div className="notice"><Info size={16}/><p>真实模式会把音频发送给语音服务，文本发送给 Claude，请先取得对方同意。说话人区分靠声音聚类，短句和多人重叠时会出错。只有点保存后，对话才会留在本机；不保存原始录音。</p></div>
         <button className="btn btn-primary btn-lg" onClick={() => { setModal(null); startDemo(); }} disabled={occupied}><Play size={14} fill="currentColor"/> 先体验一段对话</button>
       </div>}

@@ -11,6 +11,7 @@ test('authenticated audio → diarization → streamed translation → graceful 
     let body = ''; for await (const chunk of req) body += chunk;
     if (req.url.startsWith('/v2/speak')) {
       // 假 Flux TTS：故意带 WAV 头并分两块返回，验证服务端剥掉文件头、逐块转发。
+      if (req.url.includes('speed=0.5')) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end('{"err_code":"SPEED_NOT_SUPPORTED"}'); }
       spoken = { url: req.url, auth: req.headers.authorization, text: JSON.parse(body).text };
       const header = Buffer.alloc(44); header.write('RIFF', 0, 'latin1'); header.write('WAVEfmt ', 8, 'latin1'); header.write('data', 36, 'latin1');
       res.writeHead(200, { 'Content-Type': 'audio/wav' }); res.write(Buffer.concat([header, Buffer.alloc(10, 1)])); await new Promise(r => setTimeout(r, 30)); return res.end(Buffer.alloc(6, 2));
@@ -92,5 +93,9 @@ test('authenticated audio → diarization → streamed translation → graceful 
   assert.deepEqual(Buffer.from(await speech.arrayBuffer()), Buffer.concat([Buffer.alloc(10,1),Buffer.alloc(6,2)]), 'WAV header stripped, PCM forwarded intact');
   assert.equal(spoken.auth,'Token fake-dg'); assert.equal(spoken.text,'晚上好');
   const sent = new URL(spoken.url,'http://x').searchParams; assert.equal(sent.get('model'),'flux-haoran-zh'); assert.equal(sent.get('encoding'),'linear16'); assert.equal(sent.get('container'),'none'); assert.equal(sent.get('sample_rate'),'24000');
+  const say = async body => { const r = await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify(body)}); await r.arrayBuffer(); return [r.status, new URL(spoken.url,'http://x').searchParams.get('speed')]; };
+  assert.deepEqual(await say({text:'Avete un tavolo per due?',language:'it',speed:0.85}), [200,'0.85'], 'slow speed is passed through for foreign speech');
+  assert.deepEqual(await say({text:'晚上好',language:'zh',speed:0.85}), [200,null], 'Chinese playback never sends a speed');
+  assert.deepEqual(await say({text:'Buonasera',language:'it',speed:0.5}), [200,null], 'unsupported speed falls back to normal speed instead of failing');
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({text:'  '})})).status,400);
 });

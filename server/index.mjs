@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { speakerSegments, safeError, ttsModel, pcmOffset } from './core.mjs';
+import { speakerSegments, safeError, ttsModel, ttsSpeed, pcmOffset } from './core.mjs';
 import { translate, suggest } from './ai.mjs';
 
 const app = express();
@@ -54,10 +54,15 @@ app.post('/api/speak', async (req, res) => {
   try {
     // Flux TTS：裸 16 位 PCM、24kHz，边合成边返回，前端可以边收边播。
     const params = new URLSearchParams({ model: ttsModel(language, req.body.voice), encoding: 'linear16', container: 'none', sample_rate: '24000' });
-    const upstream = await fetch(`${process.env.DEEPGRAM_TTS_URL || 'https://api.deepgram.com/v2/speak'}?${params}`, {
+    // 语速只用于外语（耳语提词要慢一点好跟读）：0.5–1.5、步长 0.05。中文声音是早期开放，不传语速。
+    const speed = ttsSpeed(req.body.speed), slow = language !== 'zh' && speed !== 1;
+    const call = withSpeed => fetch(`${process.env.DEEPGRAM_TTS_URL || 'https://api.deepgram.com/v2/speak'}?${params}${withSpeed ? `&speed=${speed}` : ''}`, {
       method: 'POST', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
       headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
     });
+    let upstream = await call(slow);
+    // 这个声音不支持调速时（上游返回 4xx），按正常语速再合成一次，不让提词直接失败。
+    if (slow && !upstream.ok && upstream.status >= 400 && upstream.status < 500 && ![401, 403, 429].includes(upstream.status)) { await upstream.body?.cancel(); upstream = await call(false); }
     if (!upstream.ok || !upstream.body) { await upstream.body?.cancel(); throw new Error(`Deepgram 语音合成返回 ${upstream.status}。${upstream.status === 401 || upstream.status === 403 ? '请检查 API Key 和项目权限。' : upstream.status === 429 ? '并发或额度受限。' : '请检查声音名称和服务可用性。'}`); }
     res.set({ 'Content-Type': 'audio/l16;rate=24000;channels=1', 'Cache-Control': 'no-store' });
     let head = Buffer.alloc(0), started = false;

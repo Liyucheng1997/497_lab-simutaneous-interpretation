@@ -62,3 +62,9 @@ export function apiBase(value) {
   const base = String(value || 'https://api.anthropic.com/v1').trim().replace(/\/+$/, '');
   try { return new URL(base).pathname === '/' ? base + '/v1' : base; } catch { return base; }
 }
+
+// 把请求里的语速规整到 Deepgram 接受的范围：0.5–1.5，步长 0.05；不是数字就按正常语速。
+export function ttsSpeed(value) {
+  const speed = Number(value);
+  return Number.isFinite(speed) && speed > 0 ? Math.round(Math.min(1.5, Math.max(0.5, speed)) * 20) / 20 : 1;
+}
