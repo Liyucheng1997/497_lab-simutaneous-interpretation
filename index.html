@@ -20,6 +20,10 @@
       if (theme !== 'dark' && theme !== 'light') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.dataset.theme = theme;
       if (theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#000000';
+      // 界面整体缩放（偏好与连接 → 界面大小），同样在首帧前生效。
+      var scale = 0;
+      try { scale = Number(localStorage.getItem('lingo-ui-scale')); } catch (e) {}
+      if (scale >= 60 && scale <= 130) document.documentElement.style.setProperty('--ui', String(scale / 100));
     })();
   </script>
 </head>

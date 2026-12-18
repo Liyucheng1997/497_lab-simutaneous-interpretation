@@ -52,16 +52,21 @@ try {
   await mobile.getByRole('button',{name:'打开设置'}).click();
   await mobile.getByRole('dialog').waitFor();
   await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-settings.png'});
-  // 字号调大后对话文字变大；深色模式在设置里切换。
-  const size = () => mobile.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.translated-text')).fontSize));
-  const before = await size();
-  await mobile.getByRole('button',{name:'特大',exact:true}).click();
-  assert.ok(await size() > before * 1.3, 'text size setting enlarges the conversation');
-  await mobile.getByRole('button',{name:'标准',exact:true}).click();
+  // 界面大小：整体缩小后仍然铺满屏幕、不溢出，内容确实变小；深色模式也在设置里切换。
+  const measure = () => mobile.evaluate(() => { const shell = document.querySelector('.app-shell').getBoundingClientRect(), avatar = document.querySelector('.avatar'); return { fills: Math.abs(shell.width - innerWidth) < 1 && Math.abs(shell.height - innerHeight) < 1, text: avatar.getBoundingClientRect().width, modalInside: document.querySelector('.modal').getBoundingClientRect().bottom <= innerHeight + 1 }; });
+  const full = await measure();
+  for (let n = 0; n < 4; n++) await mobile.getByRole('button',{name:'缩小界面'}).click();
+  await mobile.getByText('80%',{exact:true}).waitFor();
+  const small = await measure();
+  assert.ok(full.fills && small.fills, 'app fills the screen at every scale'); assert.ok(small.modalInside, 'sheet stays on screen when scaled');
+  assert.ok(Math.abs(small.text / full.text - 0.8) < 0.03, 'content really renders at 80%');
+  await noOverflow('scaled to 80%');
+  await mobile.waitForTimeout(400); await mobile.screenshot({path:'artifacts/mobile-scaled.png'});
+  for (let n = 0; n < 4; n++) await mobile.getByRole('button',{name:'放大界面'}).click();
   await mobile.getByRole('button',{name:'深色',exact:true}).click();
   await mobile.getByRole('button',{name:'关闭弹窗'}).click();
   await noOverflow('dark');
   await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-dark.png'});
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, inline suggestions, translate-only switch, text size, save/history, missing-key state, settings, no overflow or page errors.');
+  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, inline suggestions, translate-only switch, interface scale, save/history, missing-key state, settings, no overflow or page errors.');
 } finally { await browser.close(); }

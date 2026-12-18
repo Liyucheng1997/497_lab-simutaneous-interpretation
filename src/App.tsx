@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun } from 'lucide-react';
+import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun, Minus, Plus } from 'lucide-react';
 import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
@@ -43,7 +43,7 @@ export default function App() {
   const [installable, setInstallable] = useState<any>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const [replyOn, setReplyOn] = useState(() => stored('lingo-reply') !== 'off');
-  const [textSize, setTextSize] = useState<'m' | 'l' | 'xl'>(() => { const v = stored('lingo-text-size'); return v === 'l' || v === 'xl' ? v : 'm'; });
+  const [uiScale, setUiScale] = useState(() => { const v = Number(stored('lingo-ui-scale')); return v >= 60 && v <= 130 ? v : 100; });   // 界面整体缩放，百分比
   const resource = useRef<Resources>({});
   const rowsRef = useRef(rows); rowsRef.current = rows;
   const muteRef = useRef(muted); muteRef.current = muted;
@@ -72,7 +72,7 @@ export default function App() {
     return () => { window.removeEventListener('beforeinstallprompt', handler); document.removeEventListener('visibilitychange', visible); cleanup(); replyAbort.current?.abort(); if (replyTimer.current) clearTimeout(replyTimer.current); };
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7'); }, [theme]);
-  useEffect(() => { document.documentElement.dataset.text = textSize; }, [textSize]);
+  useEffect(() => { document.documentElement.style.setProperty('--ui', String(uiScale / 100)); }, [uiScale]);
   useEffect(() => { if (!live || paused) return; const t = setInterval(() => setSeconds(s => s + 1), 1000); return () => clearInterval(t); }, [live, paused]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); } }, [toast]);
   useEffect(() => {
@@ -249,6 +249,7 @@ export default function App() {
   function exportRows(data = rows) { const blob = new Blob([data.map(r => `${speakerName(r.speaker)} · ${r.time}\n${r.text}\n${r.zh}${r.error ? '\n翻译失败：' + r.error : ''}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `耳畔-对话-${new Date().toISOString().slice(0, 10)}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   function toggleTheme() { const next = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('lingo-theme', next); } catch { /* private mode */ } setTheme(next); }
   async function install() { if (installable) { await installable.prompt(); setInstallable(null); } else { setModal('settings'); } }
+  function resize(step: number) { const next = Math.max(60, Math.min(130, uiScale + step)); setUiScale(next); remember('lingo-ui-scale', String(next)); }
   function renameSpeaker(id: number) { const name = window.prompt('给这位说话人起个名字（仅当前会话）', speakerName(id)); if (name?.trim()) setNames(n => ({ ...n, [id]: name.trim().slice(0, 18) })); }
   // 「翻译 + 回复」与「只翻译」随时可切：关掉就不再请求建议，打开则立刻为当前对话补上。
   function setReplyMode(on: boolean) {
@@ -384,7 +385,8 @@ export default function App() {
         <div className="setting-section">
           <h4>显示</h4>
           <div className="setting-row"><span>外观</span><div className="seg" role="group" aria-label="外观"><button className={theme === 'light' ? 'active' : ''} onClick={() => theme === 'dark' && toggleTheme()}>浅色</button><button className={theme === 'dark' ? 'active' : ''} onClick={() => theme === 'light' && toggleTheme()}>深色</button></div></div>
-          <div className="setting-row"><span>字号</span><div className="seg" role="group" aria-label="字号">{([['m', '标准'], ['l', '大'], ['xl', '特大']] as const).map(([id, name]) => <button key={id} className={textSize === id ? 'active' : ''} onClick={() => { setTextSize(id); remember('lingo-text-size', id); }}>{name}</button>)}</div></div>
+          <div className="setting-row"><span>界面大小</span><div className="stepper" role="group" aria-label="界面大小"><button aria-label="缩小界面" disabled={uiScale <= 60} onClick={() => resize(-5)}><Minus size={16}/></button><output>{uiScale}%</output><button aria-label="放大界面" disabled={uiScale >= 130} onClick={() => resize(5)}><Plus size={16}/></button></div></div>
+          <small>按钮、间距和文字一起缩放，只对这台设备生效，不受浏览器默认大小影响。</small>
         </div>
         <div className="setting-section">
           <h4>收音与播放</h4>
