@@ -5,6 +5,7 @@ import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
 import type { CloudVoice } from './audio';
 import { report } from './diag';
+import { soundsLikeReply } from './match';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
@@ -42,13 +43,12 @@ export default function App() {
   const [deviceId, setDeviceId] = useState('');
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [token, setToken] = useState(() => stored('lingo-token'));
-  const [names, setNames] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<{ at: string; rows: Row[] }[]>(() => { try { return JSON.parse(localStorage.getItem('lingo-sessions') || '[]'); } catch { return []; } });
   const [installable, setInstallable] = useState<any>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   const [phase, setPhase] = useState('');   // 连接过程走到了哪一步
   const [replyOn, setReplyOn] = useState(() => stored('lingo-reply') !== 'off');
-  const [uiScale, setUiScale] = useState(() => { const v = Number(stored('lingo-ui-scale')); return v >= 60 && v <= 130 ? v : 100; });   // 界面整体缩放，百分比
+  const [uiScale, setUiScale] = useState(() => { const v = Number(stored('lingo-ui-scale')); return v >= 50 && v <= 130 ? v : 100; });   // 界面整体缩放，百分比
   const resource = useRef<Resources>({});
   const rowsRef = useRef(rows); rowsRef.current = rows;
   const muteRef = useRef(muted); muteRef.current = muted;
@@ -65,7 +65,10 @@ export default function App() {
   const live = status === 'live';
   const occupied = status !== 'idle';
   const people = [...new Set(rows.filter(r => r.speaker !== null).map(r => r.speaker!))];
-  const speakerName = (id: number | null) => id === null ? '未分配说话人' : names[id] || `说话人 ${String.fromCharCode(65 + id)}`;
+  const speakerName = (id: number | null) => id === null ? '未分配说话人' : `说话人 ${String.fromCharCode(65 + id)}`;
+  // 被标成“我”的说话人编号（仅当前会话）；以及最近给过的回复建议，用来认出“照着建议说的那句是我”。
+  const me = useRef(new Set<number>());
+  const offered = useRef<string[]>([]);
   function commitRows(update: (previous: Row[]) => Row[]) { const next = update(rowsRef.current); rowsRef.current = next; setRows(next); }
 
   useEffect(() => {
@@ -77,6 +80,7 @@ export default function App() {
     return () => { window.removeEventListener('beforeinstallprompt', handler); document.removeEventListener('visibilitychange', visible); cleanup(); replyAbort.current?.abort(); if (replyTimer.current) clearTimeout(replyTimer.current); };
   }, []);
   useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7'); }, [theme]);
+  useEffect(() => { if (replies.length) offered.current = [...replies.map(r => r.text), ...offered.current].slice(0, 9); }, [replies]);
   useEffect(() => { document.documentElement.style.setProperty('--ui', String(uiScale / 100)); }, [uiScale]);
   useEffect(() => { if (!live || paused) return; const t = setInterval(() => setSeconds(s => s + 1), 1000); return () => clearInterval(t); }, [live, paused]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); } }, [toast]);
@@ -136,7 +140,7 @@ export default function App() {
     } else finish();
   }
   function startDemo() {
-    cleanup(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setError(''); setPaused(false); setDemo(true); demoIndex.current = 0; setStatus('live');
+    cleanup(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); me.current = new Set(); offered.current = []; setSeconds(0); setLatency(null); setError(''); setPaused(false); setDemo(true); demoIndex.current = 0; setStatus('live');
   }
   async function loadDevices() {
     let stream: MediaStream | undefined;
@@ -150,7 +154,7 @@ export default function App() {
   async function makeReplies(customIntent = '', contextRows = rowsRef.current) {
     if (replyTimer.current) clearTimeout(replyTimer.current);
     if (demoRef.current) { setReplies(demoReplies[Math.max(0, Math.min(demoIndex.current - 1, 3))]); setToast(customIntent ? '演示模式使用预设回复。真实模式会根据你的意图生成。' : '已刷新示例回复'); return; }
-    const context = contextRows.filter(r => !r.pending && !r.error).slice(-12).map(({ speaker, text, zh }) => ({ speaker, text, zh }));
+    const context = contextRows.filter(r => !r.pending && !r.error).slice(-12).map(({ speaker, text, zh, mine }) => ({ speaker, text, zh, ...(mine ? { me: true } : {}) }));
     if (!context.length) { setToast('先听一段对话，再生成回复。'); return; }
     replyAbort.current?.abort(); const controller = new AbortController(); replyAbort.current = controller; const current = ++generation.current; setBusy(true); setReplies([]);
     try { const data = await request('/api/replies', { context, intent: customIntent }, controller.signal); if (generation.current === current) setReplies(data.replies); }
@@ -161,7 +165,7 @@ export default function App() {
     if (config.authRequired && !token.trim()) { setModal('settings'); setError('这是线上版本，请先在下方输入服务器访问口令。'); return; }
     if ((mode === 'speakers' && (!config.claude || !config.deepgram)) || (mode === 'instant' && !config.realtime)) { setModal('settings'); setError(mode === 'speakers' ? '真实多人翻译需要配置 Claude 和 Deepgram。请按下方配置说明填写服务器 .env。' : '语音直译需要 OpenAI API Key。你现有的 Claude Key 可用于多人模式。'); return; }
     report(`start mode=${mode} lang=${language} cloud=${!!cloudVoice.current}`);
-    cleanup(); if (cloudVoice.current) { report('playback-audio begin'); unlockAudio(); report('playback-audio done'); } replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
+    cleanup(); if (cloudVoice.current) { report('playback-audio begin'); unlockAudio(); report('playback-audio done'); } replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); me.current = new Set(); offered.current = []; setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
     const r: Resources = {}; resource.current = r;
     try {
       setPhase('正在打开麦克风'); report('mic begin');
@@ -198,16 +202,23 @@ export default function App() {
         const msg = JSON.parse(event.data);
         if (msg.type === 'ready') { clearTimeout(r.timer); source.connect(r.node!); setStatus('live'); report('live'); }
         if (msg.type === 'interim') setInterim(msg.text);
-        if (msg.type === 'utterance') commitRows(prev => [...prev, { ...msg, zh: '', time: clock(), pending: true }]);
+        if (msg.type === 'utterance') {
+          // 服务端已知是“我”的，或者这句明显是照着回复建议说的：算作用户自己，不翻译不播报。
+          let own = !!msg.mine;
+          if (!own && msg.speaker !== null && soundsLikeReply(msg.text, offered.current)) { own = true; markMe(msg.speaker, true); }
+          commitRows(prev => [...prev, { ...msg, mine: own, zh: '', time: clock(), pending: !own }]);
+        }
+        const own = 'id' in msg && !!rowsRef.current.find(row => row.id === msg.id)?.mine;   // “我”的句子即使译回来也只存不播
         if (msg.type === 'translation_delta') { commitRows(prev => prev.map(row => row.id === msg.id ? { ...row, zh: row.zh + msg.delta } : row)); if (msg.latency !== undefined) setLatency(msg.latency); }
-        if (msg.type === 'translation_done') {
+        if (msg.type === 'translation_done' && own) commitRows(prev => prev.map(row => row.id === msg.id ? { ...row, zh: msg.zh } : row));
+        if (msg.type === 'translation_done' && !own) {
           const next = rowsRef.current.map(row => row.id === msg.id ? { ...row, zh: msg.zh, pending: false } : row);
           rowsRef.current = next; setRows(next);
           if (!muteRef.current) speak(msg.zh, 'zh', 1.08);
           if (replyTimer.current) clearTimeout(replyTimer.current);
           if (replyRef.current) replyTimer.current = setTimeout(() => void makeReplies('', next), 700);
         }
-        if (msg.type === 'translation_error') { commitRows(prev => prev.map(row => row.id === msg.id ? { ...row, pending: false, error: msg.error } : row)); setError(msg.error); }
+        if (msg.type === 'translation_error' && !own) { commitRows(prev => prev.map(row => row.id === msg.id ? { ...row, pending: false, error: msg.error } : row)); setError(msg.error); }
         if (msg.type === 'error') setError(msg.error);
         if (msg.type === 'ended') finish();
       };
@@ -261,11 +272,27 @@ export default function App() {
     const next = [{ at: new Date().toLocaleString('zh-CN'), rows }, ...saved].slice(0, 20);
     try { localStorage.setItem('lingo-sessions', JSON.stringify(next)); setSaved(next); setToast('已保存在这台设备，可在“会话记录”查看。'); } catch { setError('本地存储空间不足，请导出后清理记录。'); }
   }
-  function exportRows(data = rows) { const blob = new Blob([data.map(r => `${speakerName(r.speaker)} · ${r.time}\n${r.text}\n${r.zh}${r.error ? '\n翻译失败：' + r.error : ''}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `耳畔-对话-${new Date().toISOString().slice(0, 10)}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  function exportRows(data = rows) { const blob = new Blob([data.map(r => `${r.mine ? '我' : speakerName(r.speaker)} · ${r.time}\n${r.text}\n${r.mine ? '' : r.zh}${r.error ? '\n翻译失败：' + r.error : ''}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `耳畔-对话-${new Date().toISOString().slice(0, 10)}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   function toggleTheme() { const next = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('lingo-theme', next); } catch { /* private mode */ } setTheme(next); }
   async function install() { if (installable) { await installable.prompt(); setInstallable(null); } else { setModal('settings'); } }
-  function resize(step: number) { const next = Math.max(60, Math.min(130, uiScale + step)); setUiScale(next); remember('lingo-ui-scale', String(next)); }
-  function renameSpeaker(id: number) { const name = window.prompt('给这位说话人起个名字（仅当前会话）', speakerName(id)); if (name?.trim()) setNames(n => ({ ...n, [id]: name.trim().slice(0, 18) })); }
+  function resize(step: number) { const next = Math.max(50, Math.min(130, uiScale + step)); setUiScale(next); remember('lingo-ui-scale', String(next)); }
+  function markMe(speaker: number, auto: boolean, rowId?: string) {
+    me.current.add(speaker);
+    const ws = resource.current.ws;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'me', speakers: [...me.current] }));
+    stopSpeaking();   // 如果正在把你自己那句读回给你，立刻停下
+    // 只改点中的那一句和还没译完的；之前已经译好的留着，免得认错时把对方的译文也藏掉。
+    commitRows(prev => prev.map(row => row.id === rowId || (row.speaker === speaker && row.pending) ? { ...row, mine: true, pending: false } : row));
+    setToast(auto ? '认出你的声音了，之后你说的话不再翻译。认错了就点那句旁边的「不是我」。' : '好，之后这个声音说的话不再翻译。');
+    report(`me ${auto ? 'auto' : 'manual'} speaker=${speaker}`);
+  }
+  function notMe(row: Row) {
+    if (row.speaker !== null) me.current.delete(row.speaker);
+    const ws = resource.current.ws, open = ws?.readyState === WebSocket.OPEN;
+    if (open) { ws!.send(JSON.stringify({ type: 'me', speakers: [...me.current] })); if (!row.zh) ws!.send(JSON.stringify({ type: 'translate', id: row.id })); }
+    commitRows(prev => prev.map(r => r.id === row.id ? { ...r, mine: false, pending: open && !r.zh, error: !open && !r.zh ? '会话已结束，这一句没有翻译。' : r.error } : r));
+    report('me undo');
+  }
   // 「翻译 + 回复」与「只翻译」随时可切：关掉就不再请求建议，打开则立刻为当前对话补上。
   function setReplyMode(on: boolean) {
     if (on === replyOn) return;
@@ -340,13 +367,21 @@ export default function App() {
               <p>{replyOn ? '对方说的英语或意大利语，实时译成中文读给你听，译完就告诉你可以怎么回。' : '对方说的英语或意大利语，实时译成中文读给你听。'}</p>
               <button className="btn" onClick={startDemo}><Play size={13} fill="currentColor"/> 体验一段对话</button>
             </div>)}
-            {rows.map(row => <article key={row.id} className={`utterance color-${row.speaker === null ? 3 : row.speaker % 4}`}>
+            {rows.map(row => row.mine ? <article key={row.id} className="utterance mine">
+              <div className="avatar">我</div>
+              <div className="utterance-body">
+                <div className="utterance-meta"><strong>我</strong><span>{label(row.language)}</span><i className="spacer"/><time>{row.time}</time><button className="tag-btn" onClick={() => notMe(row)}>不是我</button></div>
+                <p className="source-text">{row.text}</p>
+              </div>
+            </article> : <article key={row.id} className={`utterance color-${row.speaker === null ? 3 : row.speaker % 4}`}>
               <div className="avatar">{row.speaker === null ? <AudioLines size={16}/> : String.fromCharCode(65 + row.speaker)}</div>
               <div className="utterance-body">
                 <div className="utterance-meta">
-                  {row.speaker === null ? <strong>{speakerName(null)}</strong> : <button className="speaker-name" title="点击改名" onClick={() => renameSpeaker(row.speaker!)}>{speakerName(row.speaker)}</button>}
+                  <strong>{speakerName(row.speaker)}</strong>
                   <span>{label(row.language)}</span>
+                  <i className="spacer"/>
                   <time>{row.time}</time>
+                  {row.speaker !== null && !demo && <button className="tag-btn" onClick={() => markMe(row.speaker!, false, row.id)}>是我</button>}
                   <button className="icon-btn replay" aria-label="播放中文翻译" disabled={!row.zh || row.pending} onClick={() => speak(row.zh, 'zh', 1.05, true)}><Volume2 size={15}/></button>
                 </div>
                 <p className="source-text">{row.text}</p>
@@ -400,7 +435,7 @@ export default function App() {
         <div className="setting-section">
           <h4>显示</h4>
           <div className="setting-row"><span>外观</span><div className="seg" role="group" aria-label="外观"><button className={theme === 'light' ? 'active' : ''} onClick={() => theme === 'dark' && toggleTheme()}>浅色</button><button className={theme === 'dark' ? 'active' : ''} onClick={() => theme === 'light' && toggleTheme()}>深色</button></div></div>
-          <div className="setting-row"><span>界面大小</span><div className="stepper" role="group" aria-label="界面大小"><button aria-label="缩小界面" disabled={uiScale <= 60} onClick={() => resize(-5)}><Minus size={16}/></button><output>{uiScale}%</output><button aria-label="放大界面" disabled={uiScale >= 130} onClick={() => resize(5)}><Plus size={16}/></button></div></div>
+          <div className="setting-row"><span>界面大小</span><div className="stepper" role="group" aria-label="界面大小"><button aria-label="缩小界面" disabled={uiScale <= 50} onClick={() => resize(-5)}><Minus size={16}/></button><output>{uiScale}%</output><button aria-label="放大界面" disabled={uiScale >= 130} onClick={() => resize(5)}><Plus size={16}/></button></div></div>
           <small>按钮、间距和文字一起缩放，只对这台设备生效，不受浏览器默认大小影响。</small>
         </div>
         <div className="setting-section">

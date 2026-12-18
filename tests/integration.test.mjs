@@ -26,9 +26,10 @@ test('authenticated audio → diarization → streamed translation → graceful 
   dg.on('connection', (ws, req) => {
     assert.ok(req.url.includes('diarize_model=latest'));
     assert.ok(req.url.includes('sample_rate=48000'));
+    let heard = false;   // 每条连接各自触发一次识别结果
     ws.on('message', (data, binary) => {
-      if (binary && !audioReceived) {
-        audioReceived = true;
+      if (binary && !heard) {
+        heard = audioReceived = true;
         ws.send(JSON.stringify({type:'Results',is_final:false,channel:{alternatives:[{transcript:'Good evening'}]}}));
         ws.send(JSON.stringify({type:'Results',is_final:true,channel:{alternatives:[{transcript:'Good evening. Ciao!',words:[{punctuated_word:'Good evening.',speaker:0,language:'en'},{punctuated_word:'Ciao!',speaker:1,language:'it'}]}]}}));
       } else if (!binary && JSON.parse(data).type === 'CloseStream') ws.close();
@@ -65,6 +66,26 @@ test('authenticated audio → diarization → streamed translation → graceful 
   assert.ok(events.some(e=>e.type==='translation_delta' && e.delta==='晚上好'));
   const replyResponse = await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({context:[{text:'hello',zh:'你好'}]})});
   assert.equal(replyResponse.status,200); assert.equal((await replyResponse.json()).replies.length,3); assert.equal(requests,3);
+  // 第二场：把说话人 1 标成“我”——他的话只回原文、不翻译；标错时可以按 id 补译。
+  const second = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});
+  t.after(() => second.terminate());
+  const seen = [];
+  const secondEnded = new Promise((resolve,reject) => {
+    second.on('error',reject);
+    second.on('message', raw => { const event = JSON.parse(raw); seen.push(event);
+      if (event.type === 'ready') { second.send(JSON.stringify({type:'me',speakers:[1]})); second.send(Buffer.alloc(4096)); }
+      if (event.type === 'utterance' && event.mine) second.send(JSON.stringify({type:'translate',id:event.id}));
+      if (seen.filter(e => e.type === 'translation_done').length === 2 && event.type === 'translation_done') second.send(JSON.stringify({type:'stop'}));
+      if (event.type === 'ended') resolve();
+    });
+  });
+  await once(second,'open'); second.send(JSON.stringify({type:'start',token:'test-only-token',sampleRate:48000,language:'multi'})); await secondEnded;
+  const said = seen.filter(e => e.type === 'utterance');
+  assert.deepEqual(said.map(e => [e.speaker, !!e.mine]), [[0,false],[1,true]], 'only the other speaker is translated at first');
+  const order = seen.map(e => e.type + (e.id ? ':' + e.id : ''));
+  assert.ok(order.indexOf('utterance:' + said[1].id) < order.indexOf('translation_done:' + said[1].id), 'skipped line is translated on request, without a second utterance event');
+  assert.equal(said.filter(e => e.id === said[1].id).length, 1);
+  assert.equal(requests,5,'one translation for the other speaker plus one on-demand translation');
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'你好'})})).status,401);
   const speech = await fetch(`http://127.0.0.1:${port}/api/speak`, {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-only-token'},body:JSON.stringify({text:'晚上好',language:'zh',voice:'flux-haoran-zh'})});
   assert.equal(speech.status,200); assert.match(speech.headers.get('content-type'),/audio\/l16/);

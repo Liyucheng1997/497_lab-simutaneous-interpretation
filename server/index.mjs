@@ -96,6 +96,9 @@ server.on('upgrade', (req, socket, head) => {
 });
 wss.on('connection', client => {
   let upstream, keepAlive, ending = false, started = false, processing = false, seq = 0, fixedLanguage = '';
+  // 用户把哪些说话人标成了“我”：这些人的话不翻译、不播报，只把原文发回去显示；留一份以便标错时按需补译。
+  let mine = new Set();
+  const skipped = new Map();
   const queue = [], history = [], controller = new AbortController();
   const send = data => { if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify(data)); };
   const fail = e => send({ type: 'error', error: safeError(e) });
@@ -106,7 +109,13 @@ wss.on('connection', client => {
     processing = true;
     while (queue.length && !controller.signal.aborted) {
       const item = queue.shift(), at = Date.now();
-      send({ type: 'utterance', ...item });
+      if (!item.known && item.speaker !== null && mine.has(item.speaker)) {
+        skipped.set(item.id, item); if (skipped.size > 40) skipped.delete(skipped.keys().next().value);
+        history.push({ speaker: item.speaker, text: item.text, zh: '', me: true }); if (history.length > 12) history.shift();
+        send({ type: 'utterance', ...item, mine: true });
+        continue;
+      }
+      if (!item.known) send({ type: 'utterance', ...item });
       try {
         let first = true;
         const zh = await translate(item.text, history.slice(-8), { signal: controller.signal, onDelta: delta => { send({ type: 'translation_delta', id: item.id, delta, latency: first ? Date.now() - item.receivedAt : undefined }); first = false; } });
@@ -128,6 +137,9 @@ wss.on('connection', client => {
     try {
       const msg = JSON.parse(data.toString());
       if (msg.type === 'stop' && started) { ending = true; if (upstream?.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ type: 'CloseStream' })); else client.close(); return; }
+      if (msg.type === 'me' && started) { mine = new Set((Array.isArray(msg.speakers) ? msg.speakers : []).filter(Number.isInteger).slice(0, 8)); return; }
+      // 标错了：把之前跳过的那一句补译出来。
+      if (msg.type === 'translate' && started) { const item = skipped.get(String(msg.id)); if (item && queue.length < 12) { skipped.delete(item.id); queue.push({ ...item, known: true, receivedAt: Date.now() }); void drain(); } return; }
       if (msg.type !== 'start' || started) return;
       if (!authorized(msg.token)) { fail(new Error('访问口令不正确。')); return client.close(1008); }
       if (!process.env.DEEPGRAM_API_KEY || !process.env.ANTHROPIC_API_KEY) { fail(new Error('真实模式需要在 .env 配置 Deepgram 和 Claude 的 API Key，当前可先体验演示。')); return client.close(1008); }

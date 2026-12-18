@@ -206,9 +206,15 @@ h1 span { color: var(--primary); }
 .avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 10px; background: var(--sp); color: var(--panel); font-size: 14px; font-weight: 600; }
 .utterance-body { flex: 1; min-width: 0; }
 .utterance-meta { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.utterance-meta strong, .speaker-name { padding: 0; background: transparent; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.utterance-meta strong { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.utterance-meta .spacer { flex: 1; }
+.tag-btn { height: 26px; padding: 0 10px; flex: none; border-radius: 99px; background: var(--fill); color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; transition: background 0.15s; }
+.tag-btn:hover { background: var(--fill-hover); }
+/* 用户自己说的话：只留原文，灰一档，不翻译 */
+.utterance.mine .avatar { background: var(--fill); color: var(--text-2); font-size: 13px; }
+.utterance.mine .source-text { color: var(--text-3); }
 .utterance-meta > span { font-size: 12px; color: var(--text-3); white-space: nowrap; }
-.utterance-meta time { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.utterance-meta time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .replay { width: 28px; height: 28px; margin-right: -6px; color: var(--text-3); }
 .source-text { font-size: 14px; line-height: 1.6; color: var(--text-2); overflow-wrap: anywhere; }
 .translated-text { margin-top: 2px; font-size: 17px; line-height: 1.5; letter-spacing: -0.015em; overflow-wrap: anywhere; }
@@ -369,6 +375,8 @@ select.input { padding-right: 8px; }
   .transcript-scroll { padding: 0 14px 12px; }
   h1 { font-size: 27px; }
   .utterance { gap: 10px; }
+  .utterance-meta time { display: none; }
+  .tag-btn { height: 30px; padding: 0 12px; font-size: 13px; }
   .source-text { font-size: 15px; }
   .translated-text { font-size: 19px; }
   .replay { width: 34px; height: 34px; }

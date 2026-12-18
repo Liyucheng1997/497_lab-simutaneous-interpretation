@@ -23,7 +23,7 @@
       // 界面整体缩放（偏好与连接 → 界面大小），同样在首帧前生效。
       var scale = 0;
       try { scale = Number(localStorage.getItem('lingo-ui-scale')); } catch (e) {}
-      if (scale >= 60 && scale <= 130) document.documentElement.style.setProperty('--ui', String(scale / 100));
+      if (scale >= 50 && scale <= 130) document.documentElement.style.setProperty('--ui', String(scale / 100));
     })();
   </script>
 </head>
