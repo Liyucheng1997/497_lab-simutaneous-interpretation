@@ -33,7 +33,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [deviceId, setDeviceId] = useState('');
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [token, setToken] = useState(() => sessionStorage.getItem('lingo-token') || '');
+  const [token, setToken] = useState(() => stored('lingo-token'));
   const [names, setNames] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(-1);
   const [saved, setSaved] = useState<{ at: string; rows: Row[] }[]>(() => { try { return JSON.parse(localStorage.getItem('lingo-sessions') || '[]'); } catch { return []; } });
@@ -427,7 +427,7 @@ export default function App() {
           <div className="service-row"><span>OpenAI · 可选语音直译</span><b className={config.realtime ? 'ready' : ''}>{config.realtime ? '已配置' : '未启用'}</b></div>
           <p className="config-note">在项目目录复制 <code>.env.example</code> 为 <code>.env</code>，填写 <code>ANTHROPIC_API_KEY</code> 与 <code>DEEPGRAM_API_KEY</code>，重启服务即可。Claude 网关可通过 <code>ANTHROPIC_BASE_URL</code> 和 <code>CLAUDE_MODEL</code> 配置。密钥请勿发送到聊天里。</p>
         </div>
-        {config.authRequired && <label className="token-label">服务器访问口令<input className="input" type="password" autoComplete="off" value={token} onChange={e => { setToken(e.target.value); sessionStorage.setItem('lingo-token', e.target.value); }}/><small>口令仅保存在当前标签页的会话中。</small></label>}
+        {config.authRequired && <label className="token-label">服务器访问口令<input className="input" type="password" autoComplete="off" value={token} onChange={e => { setToken(e.target.value); remember('lingo-token', e.target.value); }}/><small>口令会记在这台设备的浏览器里，下次打开不用再输；清空输入框即可让这台设备忘记。借用别人的设备时，用完请清空。</small></label>}
         <div className="notice"><Info size={16}/><p>多人区分是会话内声学聚类，编号可能修正；短句、远场和多人重叠时会出错。它不验证真实身份，也不保证跨会话认出同一个人。</p></div>
       </div>}
       {modal === 'guide' && <div className="modal-body guide-content">

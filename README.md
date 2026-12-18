@@ -71,7 +71,7 @@ docker run -d --restart unless-stopped --name lingo-live --env-file .env -p 127.
 
 ## 线上版本与自动部署
 
-线上地址：https://talk.liyucheng.me （打开后在「偏好与连接」里输入访问口令）。
+线上地址：https://talk.liyucheng.me （打开后在「偏好与连接」里输入访问口令；口令会记在这台设备的浏览器里，清空输入框即可忘记）。
 
 推送到 GitHub 的 `main` 分支时，GitHub Actions（`.github/workflows/deploy.yml`）先构建并跑测试，通过后 SSH 到服务器运行 `deploy/deploy.sh`：拉取、装依赖、构建、再跑一遍测试、重启 `app-talk`；任何一步不过会自动退回原版本。不推送就不会更新。
 
