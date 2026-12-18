@@ -8,6 +8,9 @@ import MicTest from './MicTest';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
+// 给某一步加上时限：手机音频偶尔会卡住不返回，超时后要明确告诉用户卡在哪，而不是一直转圈。
+const within = <T,>(promise: Promise<T>, ms: number, message: string) => new Promise<T>((resolve, reject) => { const timer = setTimeout(() => reject(new Error(message)), ms); promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); }); });
+const restartTip = '请把应用完全关掉再打开；如果连着蓝牙耳机，先断开再重新连接。';
 const initialConfig: Config = { claude: false, deepgram: false, realtime: false, tts: false, authRequired: false };
 const stored = (key: string) => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
 const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
@@ -43,6 +46,7 @@ export default function App() {
   const [saved, setSaved] = useState<{ at: string; rows: Row[] }[]>(() => { try { return JSON.parse(localStorage.getItem('lingo-sessions') || '[]'); } catch { return []; } });
   const [installable, setInstallable] = useState<any>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  const [phase, setPhase] = useState('');   // 连接过程走到了哪一步
   const [replyOn, setReplyOn] = useState(() => stored('lingo-reply') !== 'off');
   const [uiScale, setUiScale] = useState(() => { const v = Number(stored('lingo-ui-scale')); return v >= 60 && v <= 130 ? v : 100; });   // 界面整体缩放，百分比
   const resource = useRef<Resources>({});
@@ -159,13 +163,21 @@ export default function App() {
     cleanup(); if (cloudVoice.current) unlockAudio(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
     const r: Resources = {}; resource.current = r;
     try {
-      r.stream = await acquireMicrophone(deviceId);
+      setPhase('正在打开麦克风');
+      const microphone = acquireMicrophone(deviceId);
+      // 超时后麦克风若又迟迟打开了，要把它关掉，免得一直占着。
+      try { r.stream = await within(microphone, 12000, '麦克风一直没有响应。先看看有没有被挡住的权限提示；没有的话，' + restartTip); } catch (e) { microphone.then(stream => stream.getTracks().forEach(t => t.stop()), () => {}); throw e; }
       if (r.cancelled) { r.stream.getTracks().forEach(t => t.stop()); return; }
       r.stream.getAudioTracks()[0].onended = () => { if (!r.cancelled && resource.current === r) { setError('麦克风已断开，请重新连接设备并开始。'); finish(); } };
-      await requestWake();
-      if (mode === 'instant') { await startInstant(r); return; }
-      r.audioContext = new AudioContext(); await r.audioContext.resume();
-      await r.audioContext.audioWorklet.addModule('/pcm-worklet.js');
+      void requestWake();   // 屏幕常亮不是必需的，不让它挡住后面的步骤
+      if (mode === 'instant') { setPhase('正在连接语音服务'); await startInstant(r); return; }
+      setPhase('正在启动音频');
+      r.audioContext = new AudioContext();
+      await within(r.audioContext.resume(), 5000, '').catch(() => {});
+      if (r.cancelled) return;
+      if (r.audioContext.state !== 'running') throw new Error('手机的音频没有启动成功。' + restartTip);
+      await within(r.audioContext.audioWorklet.addModule('/pcm-worklet.js'), 10000, '收音组件加载超时，请检查网络后重试。');
+      setPhase('正在连接语音服务');
       if (r.cancelled) return;
       const source = r.audioContext.createMediaStreamSource(r.stream);
       r.node = new AudioWorkletNode(r.audioContext, 'pcm-capture');
@@ -262,9 +274,9 @@ export default function App() {
   }
 
   const serviceReady = config.claude && config.deepgram;
-  const statusLabel = demo ? '示例演示' : live ? paused ? '已暂停' : '正在聆听' : status === 'connecting' ? '正在连接' : status === 'stopping' ? '正在收尾' : '准备就绪';
+  const statusLabel = demo ? '示例演示' : live ? paused ? '已暂停' : '正在聆听' : status === 'connecting' ? phase || '正在连接' : status === 'stopping' ? '正在收尾' : '准备就绪';
   const statusTone = live ? paused ? 'wait' : 'on' : occupied ? 'wait' : '';
-  const dockNote = live ? paused ? '麦克风已暂停' : demo ? '正在播放预设对话，不调用付费 API' : '麦克风正在收音' : status === 'connecting' ? '正在连接语音服务…' : status === 'stopping' ? '正在翻完最后几句…' : '手机收音 · 耳机聆听';
+  const dockNote = live ? paused ? '麦克风已暂停' : demo ? '正在播放预设对话，不调用付费 API' : '麦克风正在收音' : status === 'connecting' ? `${phase || '正在连接'}…` : status === 'stopping' ? '正在翻完最后几句…' : '手机收音 · 耳机聆听';
 
   return <div className={`app-shell${occupied ? ' busy' : ''}`}>
     <aside className="sidebar">
@@ -319,7 +331,7 @@ export default function App() {
           <div className="transcript-scroll" ref={transcript} role="log" aria-label="对话与翻译">
             {!rows.length && !interim && (occupied ? <div className="empty-state">
               <AudioLines size={34} strokeWidth={1.4}/>
-              <h4>{status === 'connecting' ? '正在连接…' : '我在听，你们聊。'}</h4>
+              <h4>{status === 'connecting' ? `${phase || '正在连接'}…` : '我在听，你们聊。'}</h4>
               <p>对方说话后，原文和中文会出现在这里。</p>
             </div> : <div className="empty-state intro">
               <h1>听见世界，<span>自在回应。</span></h1>
