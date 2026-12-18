@@ -11,7 +11,7 @@ try {
   await desktop.waitForTimeout(700); await desktop.screenshot({ path: 'artifacts/desktop.png', fullPage: true });
   await desktop.getByRole('button', { name: '体验一段对话' }).click();
   await desktop.getByText('晚上好！请问你们已经预订座位了吗？', {exact:true}).waitFor();
-  await desktop.getByRole('button', {name:'复制自然回应'}).waitFor();
+  await desktop.getByRole('button', {name:'朗读自然回应'}).waitFor();
   await desktop.getByRole('button', { name: '暂停翻译',exact:true }).click();
   await desktop.getByText('麦克风已暂停', {exact:true}).waitFor();
   await desktop.getByRole('button', { name: '继续翻译',exact:true }).click();
@@ -29,26 +29,39 @@ try {
   assert.deepEqual(errors, []);
   const mobile = await browser.newPage({ viewport: { width:390, height:844 }, isMobile:true, hasTouch:true, deviceScaleFactor:1 });
   mobile.on('pageerror', e => errors.push(e.message));
+  const noOverflow = async what => assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal mobile overflow: ' + what);
   await mobile.goto('http://localhost:5173');
   await mobile.getByRole('heading', { name: '听见世界，自在回应。' }).waitFor();
-  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-home.png', fullPage:true});
+  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-home.png'});
   await mobile.getByRole('button',{name:'体验一段对话'}).click();
   await mobile.getByText('晚上好！请问你们已经预订座位了吗？',{exact:true}).waitFor();
-  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal mobile overflow');
-  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile.png', fullPage:true});
-  // 手机上对话与回复建议分页显示：切到「回复建议」页再检查。
-  await mobile.getByRole('tab',{name:/回复建议/}).click();
-  await mobile.getByRole('button',{name:'复制自然回应'}).waitFor();
-  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal mobile overflow on reply pane');
-  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-reply.png', fullPage:true});
+  // 回复建议紧跟在译文下面，不用切换页面。
+  await mobile.getByRole('button',{name:'朗读自然回应'}).waitFor();
+  await noOverflow('translate + reply');
+  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-reply.png'});
+  // 切到「只翻译」：建议消失；切回来立刻补上。
+  await mobile.getByRole('button',{name:'只翻译',exact:true}).click();
+  assert.equal(await mobile.getByRole('region',{name:'回复建议'}).count(), 0, 'translate-only hides suggestions');
+  await mobile.getByText('露台的景色很美。你们想坐在外面吗？',{exact:true}).waitFor();
+  assert.equal(await mobile.getByRole('region',{name:'回复建议'}).count(), 0, 'translate-only stays quiet after the next line');
+  await noOverflow('translate only');
+  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile.png'});
+  await mobile.getByRole('button',{name:'翻译 + 回复'}).click();
+  await mobile.getByRole('button',{name:'朗读自然回应'}).waitFor();
   await mobile.getByRole('button',{name:'结束翻译',exact:true}).click();
   await mobile.getByRole('button',{name:'打开设置'}).click();
   await mobile.getByRole('dialog').waitFor();
-  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-settings.png',fullPage:true});
+  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-settings.png'});
+  // 字号调大后对话文字变大；深色模式在设置里切换。
+  const size = () => mobile.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.translated-text')).fontSize));
+  const before = await size();
+  await mobile.getByRole('button',{name:'特大',exact:true}).click();
+  assert.ok(await size() > before * 1.3, 'text size setting enlarges the conversation');
+  await mobile.getByRole('button',{name:'标准',exact:true}).click();
+  await mobile.getByRole('button',{name:'深色',exact:true}).click();
   await mobile.getByRole('button',{name:'关闭弹窗'}).click();
-  await mobile.getByRole('button',{name:'切换到深色模式'}).click();
-  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-dark.png',fullPage:true});
-  await mobile.getByRole('button',{name:'切换到浅色模式'}).click();
+  await noOverflow('dark');
+  await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-dark.png'});
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, suggestions, save/history, missing-key state, settings, no overflow or page errors.');
+  console.log('PASS: desktop/mobile demo, two speakers, pause/resume, inline suggestions, translate-only switch, text size, save/history, missing-key state, settings, no overflow or page errors.');
 } finally { await browser.close(); }

@@ -26,11 +26,11 @@ test('reply validation rejects malformed or unsupported spoken language', () => 
 
 test('TTS voice selection only accepts Flux voices of the requested language', async () => {
   const { ttsModel } = await import('../server/core.mjs');
-  assert.equal(ttsModel('zh', undefined, {}), 'flux-lijuan-zh');
+  assert.equal(ttsModel('zh', undefined, {}), 'flux-zhen-zh');
   assert.equal(ttsModel('zh', 'flux-haoran-zh', {}), 'flux-haoran-zh');
   assert.equal(ttsModel('it', 'flux-haoran-zh', {}), 'flux-chiara-it', 'wrong-language voice is ignored');
   assert.equal(ttsModel('en', 'aura-2-thalia-en&callback=http://evil', { DEEPGRAM_TTS_VOICE_EN: 'flux-jordan-en' }), 'flux-jordan-en');
-  assert.equal(ttsModel('xx', undefined, {}), 'flux-lijuan-zh');
+  assert.equal(ttsModel('xx', undefined, {}), 'flux-zhen-zh');
 });
 test('PCM offset skips a WAV header and passes raw PCM through', async () => {
   const { pcmOffset } = await import('../server/core.mjs');

@@ -40,7 +40,7 @@ try {
   await page.getByText('真实语音服务已配置',{exact:true}).waitFor();
   await page.getByRole('button',{name:'开始实时翻译'}).click();
   await page.getByText('晚上好！',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'复制自然回应'}).waitFor();
+  await page.getByRole('button',{name:'朗读自然回应'}).waitFor();
   await page.waitForFunction(() => window.__scheduled === 7200);
   assert.equal(speakCalls,1); assert.equal(spokenText,'晚上好！');
   assert.equal(await page.getByRole('alert').count(),0,'cloud voice played without falling back');

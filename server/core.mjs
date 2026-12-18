@@ -39,7 +39,7 @@ export function safeError(error) {
   return String(error?.message || '连接失败，请重试。').replace(/(?:sk-|dg_)[a-zA-Z0-9_-]+/g, '[redacted]').slice(0, 260);
 }
 
-const TTS_DEFAULTS = { zh: 'flux-lijuan-zh', en: 'flux-sienna-en', it: 'flux-chiara-it' };
+const TTS_DEFAULTS = { zh: 'flux-zhen-zh', en: 'flux-sienna-en', it: 'flux-chiara-it' };
 // 声音名只接受 Flux TTS 的 flux-{voice}-{language} 形式，且语言后缀必须与要朗读的语言一致。
 export function ttsModel(language, requested, env = process.env) {
   const lang = language in TTS_DEFAULTS ? language : 'zh';
