@@ -147,6 +147,7 @@ export default function App() {
     finally { if (generation.current === current) setBusy(false); }
   }
   async function startReal() {
+    if (config.authRequired && !token.trim()) { setModal('settings'); setError('这是线上版本，请先在下方输入服务器访问口令。'); return; }
     if ((mode === 'speakers' && (!config.claude || !config.deepgram)) || (mode === 'instant' && !config.realtime)) { setModal('settings'); setError(mode === 'speakers' ? '真实多人翻译需要配置 Claude 和 Deepgram。请按下方配置说明填写服务器 .env。' : '语音直译需要 OpenAI API Key。你现有的 Claude Key 可用于多人模式。'); return; }
     cleanup(); if (cloudVoice.current) unlockAudio(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
     const r: Resources = {}; resource.current = r;
