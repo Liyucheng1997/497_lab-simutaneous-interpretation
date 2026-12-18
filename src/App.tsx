@@ -4,7 +4,7 @@ import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
 import type { CloudVoice } from './audio';
-import MicTest from './MicTest';
+import { report } from './diag';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
@@ -160,24 +160,26 @@ export default function App() {
   async function startReal() {
     if (config.authRequired && !token.trim()) { setModal('settings'); setError('这是线上版本，请先在下方输入服务器访问口令。'); return; }
     if ((mode === 'speakers' && (!config.claude || !config.deepgram)) || (mode === 'instant' && !config.realtime)) { setModal('settings'); setError(mode === 'speakers' ? '真实多人翻译需要配置 Claude 和 Deepgram。请按下方配置说明填写服务器 .env。' : '语音直译需要 OpenAI API Key。你现有的 Claude Key 可用于多人模式。'); return; }
-    cleanup(); if (cloudVoice.current) unlockAudio(); replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
+    report(`start mode=${mode} lang=${language} cloud=${!!cloudVoice.current}`);
+    cleanup(); if (cloudVoice.current) { report('playback-audio begin'); unlockAudio(); report('playback-audio done'); } replyAbort.current?.abort(); generation.current++; setBusy(false); setRows([]); setReplies([]); setNames({}); setSeconds(0); setLatency(null); setDemo(false); setPaused(false); setError(''); setStatus('connecting');
     const r: Resources = {}; resource.current = r;
     try {
-      setPhase('正在打开麦克风');
+      setPhase('正在打开麦克风'); report('mic begin');
       const microphone = acquireMicrophone(deviceId);
       // 超时后麦克风若又迟迟打开了，要把它关掉，免得一直占着。
       try { r.stream = await within(microphone, 12000, '麦克风一直没有响应。先看看有没有被挡住的权限提示；没有的话，' + restartTip); } catch (e) { microphone.then(stream => stream.getTracks().forEach(t => t.stop()), () => {}); throw e; }
       if (r.cancelled) { r.stream.getTracks().forEach(t => t.stop()); return; }
+      report(`mic ok ${r.stream.getAudioTracks()[0].label} ${r.stream.getAudioTracks()[0].getSettings().sampleRate || ''}Hz`);
       r.stream.getAudioTracks()[0].onended = () => { if (!r.cancelled && resource.current === r) { setError('麦克风已断开，请重新连接设备并开始。'); finish(); } };
       void requestWake();   // 屏幕常亮不是必需的，不让它挡住后面的步骤
       if (mode === 'instant') { setPhase('正在连接语音服务'); await startInstant(r); return; }
-      setPhase('正在启动音频');
+      setPhase('正在启动音频'); report('capture-audio begin');
       r.audioContext = new AudioContext();
       await within(r.audioContext.resume(), 5000, '').catch(() => {});
       if (r.cancelled) return;
       if (r.audioContext.state !== 'running') throw new Error('手机的音频没有启动成功。' + restartTip);
       await within(r.audioContext.audioWorklet.addModule('/pcm-worklet.js'), 10000, '收音组件加载超时，请检查网络后重试。');
-      setPhase('正在连接语音服务');
+      report(`capture-audio ok ${r.audioContext.sampleRate}Hz`); setPhase('正在连接语音服务');
       if (r.cancelled) return;
       const source = r.audioContext.createMediaStreamSource(r.stream);
       r.node = new AudioWorkletNode(r.audioContext, 'pcm-capture');
@@ -194,7 +196,7 @@ export default function App() {
       };
       r.ws.onmessage = event => {
         const msg = JSON.parse(event.data);
-        if (msg.type === 'ready') { clearTimeout(r.timer); source.connect(r.node!); setStatus('live'); }
+        if (msg.type === 'ready') { clearTimeout(r.timer); source.connect(r.node!); setStatus('live'); report('live'); }
         if (msg.type === 'interim') setInterim(msg.text);
         if (msg.type === 'utterance') commitRows(prev => [...prev, { ...msg, zh: '', time: clock(), pending: true }]);
         if (msg.type === 'translation_delta') { commitRows(prev => prev.map(row => row.id === msg.id ? { ...row, zh: row.zh + msg.delta } : row)); if (msg.latency !== undefined) setLatency(msg.latency); }
@@ -211,7 +213,7 @@ export default function App() {
       };
       r.ws.onerror = () => setError('实时连接失败，请检查网络和服务状态。');
       r.ws.onclose = () => { if (resource.current === r) finish(); };
-    } catch (e) { if (!r.cancelled) { setError((e as Error).message || '无法打开麦克风，请检查权限。'); finish(); } }
+    } catch (e) { report(`start-failed ${(e as Error).name}: ${(e as Error).message}`); if (!r.cancelled) { setError((e as Error).message || '无法打开麦克风，请检查权限。'); finish(); } }
   }
   async function startInstant(r: Resources) {
     const session = await request('/api/realtime-session', {});
@@ -410,7 +412,6 @@ export default function App() {
           </div>
           <small>连上蓝牙耳机后声音跟随系统输出。先点「测试耳机」确认声音来自耳机，对话时把手机靠近对方。</small>
         </div>
-        <MicTest disabled={occupied}/>
         {config.realtime && <div className="setting-section">
           <h4>翻译方式</h4>
           <div className="seg seg-wide" role="group" aria-label="翻译方式"><button className={mode === 'speakers' ? 'active' : ''} disabled={occupied} onClick={() => setMode('speakers')}><Users size={15}/> 多人对话</button><button className={mode === 'instant' ? 'active' : ''} disabled={occupied} onClick={() => setMode('instant')}><Zap size={15}/> 语音直译</button></div>

@@ -43,6 +43,8 @@ test('authenticated audio → diarization → streamed translation → graceful 
   const config = await fetch(`http://127.0.0.1:${port}/api/config`).then(r => r.json());
   assert.equal(config.claude, true); assert.equal(config.tts, true); assert.equal('key' in config, false);
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/replies`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status,401);
+  // 诊断日志不需要口令（页面刚打开、还没填口令时也要能上报），只返回 204。
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/log`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'boot test'})})).status,204);
   const denied = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});
   const deniedMessage = once(denied, 'message'); await once(denied,'open'); denied.send(JSON.stringify({type:'start',token:'wrong',sampleRate:48000})); assert.equal(JSON.parse((await deniedMessage)[0]).type,'error');
   const ws = new WebSocket(`ws://127.0.0.1:${port}/live`, {origin:`http://127.0.0.1:${port}`});

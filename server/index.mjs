@@ -21,6 +21,13 @@ function authorized(token) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 app.get('/api/config', (_req, res) => res.json({ claude: !!process.env.ANTHROPIC_API_KEY, deepgram: !!process.env.DEEPGRAM_API_KEY, realtime: !!process.env.OPENAI_API_KEY, tts: !!process.env.DEEPGRAM_API_KEY, authRequired: !!process.env.APP_ACCESS_TOKEN }));
+// 手机端诊断日志：只收步骤名和报错文字（不含对话内容），写进服务日志，用来排查只在真机上出现的问题。
+// 放在口令校验之前，这样连口令都还没填、页面刚打开时的问题也能看到；按分钟限量，防止被刷。
+let logged = 0; setInterval(() => { logged = 0; }, 60000).unref();
+app.post('/api/log', (req, res) => {
+  if (++logged <= 120) console.log('[client]', String(req.body?.event || '').replace(/[\r\n]+/g, ' ').slice(0, 300), '|', String(req.headers['user-agent'] || '').replace(/[\r\n]+/g, ' ').slice(0, 110));
+  res.status(204).end();
+});
 app.use('/api', (req, res, next) => authorized(req.headers.authorization?.replace(/^Bearer /, '')) ? next() : res.status(401).json({ error: '请输入正确的访问口令。' }));
 const rates = new Map();
 app.use('/api', (req, res, next) => {
