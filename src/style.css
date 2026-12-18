@@ -305,6 +305,18 @@ select.input { padding-right: 8px; }
 .service-row b.ready::before { background: var(--success); }
 .service-row b.todo { color: var(--warning); }
 .service-row b.todo::before { background: var(--warning); }
+.mic-line { margin-top: 12px; }
+.mic-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.mic-head strong { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mic-head b { display: inline-flex; align-items: center; gap: 6px; flex: none; font-size: 13px; font-weight: 500; }
+.mic-head b::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mic-head b.ready { color: var(--success); }
+.mic-head b.todo { color: var(--warning); }
+.mic-meter { position: relative; height: 8px; margin: 8px 0 4px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.mic-meter i { display: block; height: 100%; border-radius: 99px; background: var(--primary); transition: width 0.09s linear; }
+.mic-meter u { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -2px; background: var(--text-3); }
+.mic-pair { margin-top: 12px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.mic-verdict { margin: 10px 0 8px; padding: 10px 12px; border-radius: var(--r); background: var(--primary-soft); color: var(--primary); font-size: 14px; font-weight: 500; line-height: 1.6; }
 .config-note, .notice { margin-top: 14px; padding: 12px 14px; border-radius: var(--r); background: var(--panel-2); font-size: 13px; line-height: 1.7; color: var(--text-2); }
 .config-note code { padding: 1px 5px; border-radius: 5px; background: var(--fill); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .token-label { margin-bottom: 8px; }

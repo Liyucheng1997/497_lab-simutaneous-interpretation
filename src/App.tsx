@@ -4,6 +4,7 @@ import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
 import type { CloudVoice } from './audio';
+import MicTest from './MicTest';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
@@ -397,6 +398,7 @@ export default function App() {
           </div>
           <small>连上蓝牙耳机后声音跟随系统输出。先点「测试耳机」确认声音来自耳机，对话时把手机靠近对方。</small>
         </div>
+        <MicTest disabled={occupied}/>
         {config.realtime && <div className="setting-section">
           <h4>翻译方式</h4>
           <div className="seg seg-wide" role="group" aria-label="翻译方式"><button className={mode === 'speakers' ? 'active' : ''} disabled={occupied} onClick={() => setMode('speakers')}><Users size={15}/> 多人对话</button><button className={mode === 'instant' ? 'active' : ''} disabled={occupied} onClick={() => setMode('instant')}><Zap size={15}/> 语音直译</button></div>
