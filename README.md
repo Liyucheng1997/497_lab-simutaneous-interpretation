@@ -69,6 +69,23 @@ docker run -d --restart unless-stopped --name lingo-live --env-file .env -p 127.
 
 这需要支持长连接的 Node 服务。纯静态托管不承载本项目后端；仅将 `dist` 上传到静态网站不能启用真实模式。部署前应确认服务地区、网络连通性和 API 账户额度；浏览器能联网不代表服务器能访问所有供应商。
 
+## 线上版本与自动部署
+
+线上地址：https://talk.liyucheng.me （打开后在「偏好与连接」里输入访问口令）。
+
+推送到 GitHub 的 `main` 分支时，GitHub Actions（`.github/workflows/deploy.yml`）先构建并跑测试，通过后 SSH 到服务器运行 `deploy/deploy.sh`：拉取、装依赖、构建、再跑一遍测试、重启 `app-talk`；任何一步不过会自动退回原版本。不推送就不会更新。
+
+服务器 `reader-server`，目录 `/opt/apps/talk`，只监听本机 4531 端口，由 nginx 反向代理并用 certbot 证书提供 HTTPS。API Key 和访问口令在服务器的 `/opt/apps/talk/.env`（不在仓库里）。Actions 用的部署密钥在服务器 `~/.ssh/authorized_keys` 里被限制为只能运行部署脚本；服务器地址和密钥存在仓库的 Secrets 里。systemd 与 nginx 配置的副本在 `deploy/`。
+
+```powershell
+gh run list --limit 5        # 查看最近的部署记录
+gh workflow run deploy.yml   # 手动重新部署一次
+ssh reader-server "grep APP_ACCESS_TOKEN /opt/apps/talk/.env"   # 查看访问口令
+ssh reader-server "journalctl -u app-talk -n 50 --no-pager"     # 查看服务日志
+```
+
+换 Key 或口令：编辑服务器上的 `.env` 后执行 `ssh reader-server "sudo systemctl restart app-talk"`。
+
 ## 已实现
 
 - AudioWorklet 连续 PCM16 收音；不等整段录音结束才提交。

@@ -11,6 +11,7 @@ const app = express();
 const production = process.argv.includes('--production');
 if (production && !process.env.APP_ACCESS_TOKEN) { console.error('外网运行前请设置 APP_ACCESS_TOKEN。本地预览使用 npm run dev。'); process.exit(1); }
 app.disable('x-powered-by');
+app.set('trust proxy', 'loopback');   // 放在本机 nginx 后面时，限速按转发来的访客地址算，而不是全算在 127.0.0.1 头上
 app.use(express.json({ limit: '32kb' }));
 app.use((req, res, next) => { res.set('X-Content-Type-Options', 'nosniff'); res.set('Referrer-Policy', 'same-origin'); next(); });
 function authorized(token) {
@@ -24,7 +25,7 @@ app.use('/api', (req, res, next) => authorized(req.headers.authorization?.replac
 const rates = new Map();
 app.use('/api', (req, res, next) => {
   // 朗读每句话都要请求一次，单独计数，避免挤占翻译建议的额度。
-  const speak = req.path === '/speak', now = Date.now(), key = `${req.socket.remoteAddress}|${speak ? 'speak' : 'api'}`, state = rates.get(key);
+  const speak = req.path === '/speak', now = Date.now(), key = `${req.ip}|${speak ? 'speak' : 'api'}`, state = rates.get(key);
   if (!state || now - state.at > 60000) rates.set(key, { at: now, count: 1 });
   else if (++state.count > (speak ? 90 : 30)) return res.status(429).json({ error: '请求过于频繁，请稍后重试。' });
   next();
@@ -156,4 +157,4 @@ wss.on('connection', client => {
 if (production) { app.use(express.static(resolve('dist'))); app.get('/{*path}', (_req, res) => res.sendFile(resolve('dist/index.html'))); }
 else { const { createServer: createViteServer } = await import('vite'); const vite = await createViteServer({ server: { middlewareMode: true, hmr: { server } }, appType: 'spa' }); app.use(vite.middlewares); }
 app.use((err, _req, res, _next) => res.status(400).json({ error: safeError(err) }));
-server.listen(Number(process.env.PORT) || 5173, '0.0.0.0', () => console.log(`Lingo 已启动：http://localhost:${process.env.PORT || 5173}`));
+server.listen(Number(process.env.PORT) || 5173, process.env.HOST || '0.0.0.0', () => console.log(`Lingo 已启动：http://localhost:${process.env.PORT || 5173}`));

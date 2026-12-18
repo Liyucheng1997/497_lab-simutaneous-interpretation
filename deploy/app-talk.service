@@ -1,0 +1,14 @@
+# /etc/systemd/system/app-talk.service
+[Unit]
+Description=app-talk (耳畔 Lingo · 实时语音翻译)
+After=network.target
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/apps/talk
+ExecStart=/usr/bin/node server/index.mjs --production
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+MemoryMax=300M
+[Install]
+WantedBy=multi-user.target
