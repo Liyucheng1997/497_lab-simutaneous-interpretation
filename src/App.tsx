@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun, Minus, Plus, Ear, Lock } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AudioLines, ArrowRight, Headphones, Radio, History, Settings2, ArrowUpRight, ChevronDown, Mic, Square, Play, Pause, Volume2, VolumeX, Sparkles,  X, Download, Globe2, Users, Zap, RefreshCw, Send, Smartphone, Info, ShieldCheck, FileText, CircleHelp, Moon, Sun, Minus, Plus, Ear, Lock } from 'lucide-react';
 import type { Row, Reply, Config, Mode } from './types';
 import { demoLines, demoReplies } from './demo';
 import { acquireMicrophone, say, stopSpeaking, unlockAudio } from './audio';
 import type { CloudVoice } from './audio';
 import { report } from './diag';
+import { Headset } from './Appearance';
 import { soundsLikeReply } from './match';
 
 const clock = () => new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', auto: '自动识别' }[language] || language);
+const label = (language: string) => ({ it: '意大利语', en: '英语', zh: '中文', multi: '自动识别', auto: '自动识别', hi: '印地语', fa: '波斯语' }[language] || language);
 // 给某一步加上时限：手机音频偶尔会卡住不返回，超时后要明确告诉用户卡在哪，而不是一直转圈。
 const within = <T,>(promise: Promise<T>, ms: number, message: string) => new Promise<T>((resolve, reject) => { const timer = setTimeout(() => reject(new Error(message)), ms); promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); }); });
 const restartTip = '请把应用完全关掉再打开；如果连着蓝牙耳机，先断开再重新连接。';
@@ -32,7 +33,10 @@ export default function App() {
   const [interim, setInterim] = useState('');
   const [muted, setMuted] = useState(false);
   const [mode, setMode] = useState<Mode>('speakers');
-  const [language, setLanguage] = useState('multi');
+  const [language, setLanguage] = useState(() => {
+    const saved = stored('lingo-language');
+    return ['it', 'en', 'multi'].includes(saved) ? saved : 'it';
+  });
   const [seconds, setSeconds] = useState(0);
   const [latency, setLatency] = useState<number | null>(null);
   const [modal, setModal] = useState<'settings' | 'guide' | 'history' | null>(null);
@@ -70,7 +74,12 @@ export default function App() {
   const transcript = useRef<HTMLDivElement>(null);
   const live = status === 'live';
   const occupied = status !== 'idle';
-  const people = [...new Set(rows.filter(r => r.speaker !== null).map(r => r.speaker!))];
+  const replyList = useRef<HTMLDivElement>(null);
+  const [toneIndex, setToneIndex] = useState(0);
+  useLayoutEffect(() => {
+    setToneIndex(0);
+    if (replyList.current) replyList.current.scrollLeft = 0;
+  }, [replies]);
   const speakerName = (id: number | null) => id === null ? '未分配说话人' : `说话人 ${String.fromCharCode(65 + id)}`;
   // 被标成“我”的说话人编号（仅当前会话）；以及最近给过的回复建议，用来认出“照着建议说的那句是我”。
   const me = useRef(new Set<number>());
@@ -85,7 +94,11 @@ export default function App() {
     document.addEventListener('visibilitychange', visible);
     return () => { window.removeEventListener('beforeinstallprompt', handler); document.removeEventListener('visibilitychange', visible); cleanup(); replyAbort.current?.abort(); if (replyTimer.current) clearTimeout(replyTimer.current); };
   }, []);
-  useEffect(() => { document.documentElement.dataset.theme = theme; document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7'); }, [theme]);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', pocket ? '#000000' : getComputedStyle(root).getPropertyValue('--bg').trim());
+  }, [theme, pocket]);
   useEffect(() => { if (replies.length && replyRef.current && whisperRef.current && !muteRef.current) speak(replies[0].text, replies[0].language, 0.85); }, [replies]);
   useEffect(() => { if (replies.length) offered.current = [...replies.map(r => r.text), ...offered.current].slice(0, 9); }, [replies]);
   useEffect(() => { document.documentElement.style.setProperty('--ui', String(uiScale / 100)); }, [uiScale]);
@@ -113,7 +126,7 @@ export default function App() {
           length += 2;
           setRows(r => r.map(row => row.id === id ? { ...row, zh: line.zh.slice(0, length), pending: length < line.zh.length } : row));
           if (length < line.zh.length) resource.current.timer = setTimeout(animate, 45);
-          else { if (replyRef.current) setReplies(demoReplies[i]); if (!muteRef.current) say(line.zh, 'zh', 1.05, setError); resource.current.timer = setTimeout(tick, 4200); }
+          else { if (replyRef.current) setReplies(demoReplies[i]); if (!muteRef.current) say(line.zh, 'zh', 1.05, setError, true); resource.current.timer = setTimeout(tick, 4200); }
         };
         animate();
       }, 1100);
@@ -281,19 +294,26 @@ export default function App() {
     try { localStorage.setItem('lingo-sessions', JSON.stringify(next)); setSaved(next); setToast('已保存在这台设备，可在“会话记录”查看。'); } catch { setError('本地存储空间不足，请导出后清理记录。'); }
   }
   function exportRows(data = rows) { const blob = new Blob([data.map(r => `${r.mine ? '我' : speakerName(r.speaker)} · ${r.time}\n${r.text}\n${r.mine ? '' : r.zh}${r.error ? '\n翻译失败：' + r.error : ''}\n`).join('\n')], { type: 'text/plain;charset=utf-8' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `耳畔-对话-${new Date().toISOString().slice(0, 10)}.txt`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-  function toggleTheme() { const next = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem('lingo-theme', next); } catch { /* private mode */ } setTheme(next); }
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    remember('lingo-theme', next);
+    setTheme(next);
+  }
+  function testOutput() {
+    speak('你好，我是耳畔。现在你可以听见中文翻译了。', 'zh', 1, true, demoRef.current || (config.authRequired && !token.trim()));
+    void resource.current.audio?.play().catch(() => {});
+  }
   async function install() { if (installable) { await installable.prompt(); setInstallable(null); } else { setModal('settings'); } }
   function setWhisperMode(on: boolean) { setWhisper(on); remember('lingo-whisper', on ? 'on' : 'off'); if (!on) stopSpeaking(); else if (replies.length && !muteRef.current) speak(replies[0].text, replies[0].language, 0.85, true); }
   // 口袋模式：屏幕全黑并锁住触摸，看起来像熄屏；网页应用熄屏会断收音，所以只能“看起来黑”。长按退出。
-  const pocketColor = (on: boolean) => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', on || theme === 'dark' ? '#000000' : '#f5f5f7');
   function flashPocketHint() { setPocketHint(true); if (pocketTimer.current) clearTimeout(pocketTimer.current); pocketTimer.current = setTimeout(() => setPocketHint(false), 2600); }
   async function enterPocket() {
-    setPocket(true); flashPocketHint(); pocketColor(true); report('pocket on');
+    setPocket(true); flashPocketHint(); report('pocket on');
     try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* 不支持全屏也没关系 */ }
     try { if (!resource.current.wake && 'wakeLock' in navigator) pocketWake.current = await navigator.wakeLock.request('screen'); } catch { /* 平台可能拒绝 */ }
   }
   function exitPocket() {
-    setPocket(false); setPocketHint(false); pocketColor(false); if (pocketTimer.current) clearTimeout(pocketTimer.current); report('pocket off');
+    setPocket(false); setPocketHint(false); if (pocketTimer.current) clearTimeout(pocketTimer.current); report('pocket off');
     void pocketWake.current?.release(); pocketWake.current = null;
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }
@@ -328,11 +348,13 @@ export default function App() {
   }
 
   const serviceReady = config.claude && config.deepgram;
-  const statusLabel = demo ? '示例演示' : live ? paused ? '已暂停' : '正在聆听' : status === 'connecting' ? phase || '正在连接' : status === 'stopping' ? '正在收尾' : '准备就绪';
+  const home = !occupied && !rows.length;
+  const source = mode === 'instant' ? 'multi' : language;
+  const statusLabel = paused ? '已暂停' : live ? demo ? '示例演示' : '正在聆听' : status === 'connecting' ? '连接中' : status === 'stopping' ? '正在收尾' : demo ? '演示结束' : '翻译结束';
   const statusTone = live ? paused ? 'wait' : 'on' : occupied ? 'wait' : '';
-  const dockNote = live ? paused ? '麦克风已暂停' : demo ? '正在播放预设对话，不调用付费 API' : '麦克风正在收音' : status === 'connecting' ? `${phase || '正在连接'}…` : status === 'stopping' ? '正在翻完最后几句…' : '手机收音 · 耳机聆听';
+  const dockNote = live ? paused ? demo ? '演示已暂停' : '麦克风已暂停' : demo ? '预设对话 · 不收音' : '麦克风正在收音' : status === 'connecting' ? `${phase || '正在连接'}…` : status === 'stopping' ? '正在翻完最后几句…' : '开始前，请先征得对方同意';
 
-  return <div className={`app-shell${occupied ? ' busy' : ''}`}>
+  return <div className={`app-shell${home ? ' home' : ''}${occupied ? ' busy' : ''}`}>
     <aside className="sidebar">
       <a className="brand" href="/" aria-label="耳畔首页">
         <span className="logo-mark"><AudioLines size={18}/></span>
@@ -340,9 +362,9 @@ export default function App() {
       </a>
       <nav>
         <button className="nav-item active" onClick={() => setModal(null)}><Radio size={18}/><span>实时翻译</span></button>
-        <button className="nav-item" onClick={() => setModal('history')}><History size={18}/><span>会话记录</span>{saved.length > 0 && <small>{saved.length}</small>}</button>
-        <button className="nav-item" onClick={() => setModal('guide')}><CircleHelp size={18}/><span>使用指南</span></button>
-        <button className="nav-item" onClick={() => setModal('settings')}><Settings2 size={18}/><span>偏好与连接</span></button>
+        <button className="nav-item" aria-label="会话记录" onClick={() => setModal('history')}><History size={18}/><span>会话记录</span>{saved.length > 0 && <small>{saved.length}</small>}</button>
+        <button className="nav-item" aria-label="使用指南" onClick={() => setModal('guide')}><CircleHelp size={18}/><span>使用指南</span></button>
+        <button className="nav-item" aria-label="偏好与连接" onClick={() => setModal('settings')}><Settings2 size={18}/><span>偏好与连接</span></button>
       </nav>
       <div className="sidebar-foot">
         {!standalone && <div className="pocket-card">
@@ -356,8 +378,8 @@ export default function App() {
     </aside>
     <main>
       <header className="topbar">
-        <a className="mobile-brand" href="/" aria-label="耳畔首页"><span className="logo-mark"><AudioLines size={17}/></span><strong>耳畔</strong></a>
-        <span className="service-status"><i className={`dot ${demo ? '' : serviceReady ? 'ok' : 'warn'}`}/>{demo ? '演示模式' : serviceReady ? '真实语音服务已配置' : '演示可用 · 真实服务待配置'}</span>
+        <a className="mobile-brand" href="/" aria-label="耳畔首页"><span className="logo-mark"><AudioLines size={17}/></span><strong>耳畔 <em>Lingo</em></strong></a>
+        <span className="service-status"><i className={`dot ${demo && occupied ? '' : serviceReady ? 'ok' : 'warn'}`}/>{demo && occupied ? '演示模式' : serviceReady ? '真实语音服务已配置' : '演示可用 · 真实服务待配置'}</span>
         <div className="top-actions">
           <button className="tb-round mobile-only" onClick={() => setModal('history')} aria-label="查看会话记录"><History size={18}/></button>
           <button className="tb-round desktop-only" onClick={toggleTheme} aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button>
@@ -366,31 +388,41 @@ export default function App() {
       </header>
       <div className="page">
         <section className="session-toolbar">
-          <div className="seg" role="group" aria-label="功能">
+          <div className="seg" role="group" aria-label="翻译与回复">
             <button className={replyOn ? 'active' : ''} aria-pressed={replyOn} onClick={() => setReplyMode(true)}><Sparkles size={15}/> 翻译 + 回复</button>
             <button className={replyOn ? '' : 'active'} aria-pressed={!replyOn} onClick={() => setReplyMode(false)}>只翻译</button>
           </div>
-          <label className="select-pill"><Globe2 size={15}/><select aria-label="对方说的语言" value={language} disabled={occupied || mode === 'instant'} onChange={e => setLanguage(e.target.value)}><option value="multi">自动识别</option><option value="en">英语</option><option value="it">意大利语</option></select><ChevronDown size={13}/></label>
+          <div className="direction">
+            <label className="select-pill">
+              <Globe2 size={17}/><strong>{demo && occupied ? '意英示例' : label(source)}</strong>
+              {mode !== 'instant' && !occupied && <ChevronDown size={15}/>}
+              <select aria-label="对方说的语言" value={source} disabled={occupied || mode === 'instant'} onChange={e => { setLanguage(e.target.value); remember('lingo-language', e.target.value); }}>
+                <option value="it">意大利语</option><option value="en">英语</option><option value="multi">自动识别（优先意大利语和英语）</option>
+              </select>
+            </label>
+            <ArrowRight size={19}/><strong>中文</strong>
+          </div>
         </section>
         {error && <div role="alert" className="error-banner"><Info size={17}/><span>{error}</span><button className="icon-btn" aria-label="关闭提示" onClick={() => setError('')}><X size={16}/></button></div>}
         <section className="panel">
-          <div className="panel-header">
+          {!home && <div className="panel-header">
             <span className={`status ${statusTone}`}><i/><span className="status-label">{statusLabel}</span></span>
             <span className="session-time">{String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</span>
             <div className="panel-actions">
               <button className={`icon-btn ${muted ? 'is-muted' : ''}`} onClick={() => setMuted(v => !v)} aria-label={muted ? '开启中文自动播报' : '静音中文自动播报'}>{muted ? <VolumeX size={18}/> : <Volume2 size={18}/>}</button>
-              <button aria-label="保存对话" className="icon-btn" onClick={save}><Download size={18}/></button>
-              <button aria-label="口袋模式" className="icon-btn" onClick={() => void enterPocket()}><Lock size={18}/></button>
+              <button aria-label="保存对话" className="icon-btn save-action" disabled={!rows.length} onClick={save}><Download size={18}/>保存</button>
+              <button aria-label="口袋模式" className="icon-btn pocket-action" onClick={() => void enterPocket()}><Lock size={17}/>口袋</button>
             </div>
-          </div>
+          </div>}
           <div className="transcript-scroll" ref={transcript} role="log" aria-label="对话与翻译">
             {!rows.length && !interim && (occupied ? <div className="empty-state">
               <AudioLines size={34} strokeWidth={1.4}/>
               <h4>{status === 'connecting' ? `${phase || '正在连接'}…` : '我在听，你们聊。'}</h4>
               <p>对方说话后，原文和中文会出现在这里。</p>
             </div> : <div className="empty-state intro">
-              <h1>听见世界，<span>自在回应。</span></h1>
-              <p>{replyOn ? '对方说的英语或意大利语，实时译成中文读给你听，译完就告诉你可以怎么回。' : '对方说的英语或意大利语，实时译成中文读给你听。'}</p>
+              <Headset/>
+              <h1>{muted ? '实时看中文字幕' : '戴上耳机，听中文'}</h1>
+              <p>{muted ? '已关闭自动播报，译文会显示在屏幕上。' : '手机靠近对方，中文译文会自动播报。'}{replyOn && <><br/>可选三种回复，点喇叭就能朗读。</>}</p>
               <button className="btn" onClick={startDemo}><Play size={13} fill="currentColor"/> 体验一段对话</button>
             </div>)}
             {rows.map(row => row.mine ? <article key={row.id} className="utterance mine">
@@ -423,9 +455,19 @@ export default function App() {
                 <button className={`whisper-toggle ${whisper ? 'on' : ''}`} aria-pressed={whisper} aria-label="耳语提词" title="译完后把推荐回复读到耳机里" onClick={() => setWhisperMode(!whisper)}><Ear size={14}/> 提词</button>
                 {replies.length > 0 && <button className="reply-refresh" disabled={busy} onClick={() => void makeReplies(intent)}><RefreshCw size={13} className={busy ? 'spin' : ''}/> 换一组</button>}
               </div>
-              {replies.length > 0 && <div className="reply-list">{replies.map((reply, i) => <article className={`reply-card ${i === 0 ? 'recommended' : ''}`} key={`${reply.text}-${i}`}>
+              {replies.length > 0 && <div className="tones" role="group" aria-label="回复语气">
+                {replies.map((reply, i) => <button key={i} aria-pressed={toneIndex === i} onClick={() => {
+                  const list = replyList.current;
+                  if (list) list.scrollLeft = (list.children[i] as HTMLElement).offsetLeft;
+                }}>{reply.tone}</button>)}
+              </div>}
+              {replies.length > 0 && <div className="reply-list" ref={replyList} onScroll={e => {
+                const list = e.currentTarget;
+                const step = (list.children[1] as HTMLElement | undefined)?.offsetLeft;
+                if (step) setToneIndex(Math.round(list.scrollLeft / step));
+              }}>{replies.map((reply, i) => <article className={`reply-card ${i === 0 ? 'recommended' : ''}`} key={`${reply.text}-${i}`}>
                 <div className="reply-text"><small>{reply.tone}</small><h4>{reply.zh}</h4><p>{reply.text}</p></div>
-                <button className="reply-speak" aria-label={`朗读${reply.tone}`} onClick={() => { if (occupied && !paused) { setPaused(true); resource.current.stream?.getAudioTracks().forEach(t => t.enabled = false); } speak(reply.text, reply.language, 0.94, true); setToast('正在替你说；收音已暂停，说完点继续。'); }}><Volume2 size={18}/></button>
+                <button className="reply-speak" aria-label={`朗读${reply.tone}`} onClick={() => { if (occupied && !paused) { setPaused(true); resource.current.stream?.getAudioTracks().forEach(t => t.enabled = false); } speak(reply.text, reply.language, 0.94, true); setToast(occupied ? '正在朗读，已暂停。说完点继续。' : '正在朗读回复。'); }}><Volume2 size={18}/></button>
               </article>)}</div>}
               <form className="intent-field" onSubmit={e => { e.preventDefault(); void makeReplies(intent); }}>
                 <input aria-label="你的中文回复意图" value={intent} onChange={e => setIntent(e.target.value)} maxLength={1000} placeholder="想怎么回？用中文告诉我…" enterKeyHint="send"/>
@@ -436,11 +478,16 @@ export default function App() {
         </section>
       </div>
       <section className="dock">
+        {home && <div className="quick-tools">
+          <button onClick={testOutput}><Headphones size={18}/>测试耳机</button>
+          <button aria-pressed={!muted} onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={18}/> : <Volume2 size={18}/>}播报{muted ? '关' : '开'}</button>
+          <button onClick={() => setModal('guide')}><CircleHelp size={18}/>怎么用</button>
+        </div>}
         <div className="dock-inner">
           <div className="connection-summary">
             <span className={`connection-icon ${live ? 'connected' : ''}`}><Headphones size={19}/></span>
             <div>
-              <strong>{demo ? '演示体验 · 预设对话' : live ? '随身同传已开启' : '耳机就绪，即可出发'}</strong>
+              <strong>{live ? demo ? '演示体验 · 预设对话' : '随身同传已开启' : mode === 'instant' ? '语音直译 · 自动识别' : label(language) + ' → 中文'}</strong>
               <span>{dockNote}{latency !== null && live && !paused && ` · 首字 ${latency}ms`}</span>
             </div>
           </div>
@@ -471,7 +518,7 @@ export default function App() {
           <label>麦克风<select className="input" value={deviceId} disabled={occupied} onChange={e => setDeviceId(e.target.value)}><option value="">跟随系统默认</option>{devices.map((d, i) => <option value={d.deviceId} key={d.deviceId}>{d.label || `麦克风 ${i + 1}`}</option>)}</select></label>
           <div className="setting-buttons">
             <button className="btn" onClick={() => void loadDevices()} disabled={occupied}>检测麦克风</button>
-            <button className="btn" onClick={() => { speak('你好，我是耳畔。现在你可以听见中文翻译了。', 'zh', 1, true, false); void resource.current.audio?.play().catch(() => {}); }}>测试耳机 <Volume2 size={14}/></button>
+            <button className="btn" onClick={testOutput}>测试耳机 <Volume2 size={14}/></button>
           </div>
           <div className="setting-row"><span>耳语提词</span><div className="seg" role="group" aria-label="耳语提词"><button className={whisper ? 'active' : ''} onClick={() => setWhisperMode(true)}>开</button><button className={whisper ? '' : 'active'} onClick={() => setWhisperMode(false)}>关</button></div></div>
           <small>译文读完后，把推荐的那句回复慢速读到耳机里，照着说就行。只在「翻译 + 回复」下生效。</small>
@@ -500,7 +547,7 @@ export default function App() {
       </div>}
       {modal === 'guide' && <div className="modal-body guide-content">
         <div className="guide-intro"><span><Headphones size={26}/></span><h3>听懂世界，只需要几步。</h3><p>为面对面交流而设计，为自在表达而生。</p></div>
-        {[['1', '连接耳机，测试声音', '在「偏好与连接」里点「测试耳机」。对话时把手机放在对方附近，让对方的声音能被清楚收到。'], ['2', '点「开始实时翻译」', '默认自动识别英语和意大利语；对方只说一种语言时，在顶部选定它会更准。不同说话人用不同颜色，点名字可以改名。'], ['3', '听提词，照着说', '「翻译 + 回复」会在译文下面给出三种回法；开着「提词」时，推荐的那句会慢速读到耳机里，照着说就行。你说的话可以点「是我」标出来，之后不再翻译。只想听翻译就切到「只翻译」。'], ['4', '口袋模式', '点对话框右上角的锁，屏幕变成全黑并锁住触摸，看起来像熄屏，手机可以放在桌上或拿在手里。长按屏幕约一秒退出。应用仍需保持在前台，真正锁屏会中断收音。'], ['5', '添加到手机桌面', '在「偏好与连接」→「添加到桌面」按提示操作。使用期间保持应用在前台；锁屏和切后台可能中断收音。']].map(([n, h, p]) => <div className="guide-step" key={n}><span>{n}</span><div><h4>{h}</h4><p>{p}</p></div></div>)}
+        {[['1', '连接耳机，测试声音', '在「偏好与连接」里点「测试耳机」。对话时把手机放在对方附近，让对方的声音能被清楚收到。'], ['2', '点「开始实时翻译」', '多人对话默认识别意大利语。开始前点顶部语言可改为英语或自动识别，选择会保存在本机。自动识别优先考虑意大利语和英语，仍可能识别出其他语言。语音直译仅支持自动识别。'], ['3', '听提词，照着说', '「翻译 + 回复」会在译文下面给出三种回法；开着「提词」时，推荐的那句会慢速读到耳机里，照着说就行。你说的话可以点「是我」标出来，之后不再翻译。只想听翻译就切到「只翻译」。'], ['4', '口袋模式', '点对话框右上角的锁，屏幕变成全黑并锁住触摸，看起来像熄屏，手机可以放在桌上或拿在手里。长按屏幕约一秒退出。应用仍需保持在前台，真正锁屏会中断收音。'], ['5', '添加到手机桌面', '在「偏好与连接」→「添加到桌面」按提示操作。使用期间保持应用在前台；锁屏和切后台可能中断收音。']].map(([n, h, p]) => <div className="guide-step" key={n}><span>{n}</span><div><h4>{h}</h4><p>{p}</p></div></div>)}
         <div className="notice"><Info size={16}/><p>真实模式会把音频发送给语音服务，文本发送给 Claude，请先取得对方同意。说话人区分靠声音聚类，短句和多人重叠时会出错。只有点保存后，对话才会留在本机；不保存原始录音。</p></div>
         <button className="btn btn-primary btn-lg" onClick={() => { setModal(null); startDemo(); }} disabled={occupied}><Play size={14} fill="currentColor"/> 先体验一段对话</button>
       </div>}

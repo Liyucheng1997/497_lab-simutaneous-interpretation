@@ -6,14 +6,16 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const desktop = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   const errors = []; desktop.on('pageerror', e => errors.push(e.message));
+  // 隔离本机的真实凭据，让缺少服务配置的检查可重复运行。
+  await desktop.route('**/api/config', route => route.fulfill({ json: { claude:false, deepgram:false, realtime:false, tts:false, authRequired:false } }));
   await desktop.goto('http://localhost:5173');
-  await desktop.getByRole('heading', { name: '听见世界，自在回应。' }).waitFor();
+  await desktop.getByRole('heading', { name: '戴上耳机，听中文' }).waitFor();
   await desktop.waitForTimeout(700); await desktop.screenshot({ path: 'artifacts/desktop.png', fullPage: true });
   await desktop.getByRole('button', { name: '体验一段对话' }).click();
   await desktop.getByText('晚上好！请问你们已经预订座位了吗？', {exact:true}).waitFor();
   await desktop.getByRole('button', {name:'朗读自然回应'}).waitFor();
   await desktop.getByRole('button', { name: '暂停翻译',exact:true }).click();
-  await desktop.getByText('麦克风已暂停', {exact:true}).waitFor();
+  await desktop.getByText('演示已暂停', {exact:true}).waitFor();
   await desktop.getByRole('button', { name: '继续翻译',exact:true }).click();
   await desktop.getByText('露台的景色很美。你们想坐在外面吗？', {exact:true}).waitFor();
   await desktop.evaluate(() => window.scrollTo(0,0));
@@ -31,7 +33,7 @@ try {
   mobile.on('pageerror', e => errors.push(e.message));
   const noOverflow = async what => assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal mobile overflow: ' + what);
   await mobile.goto('http://localhost:5173');
-  await mobile.getByRole('heading', { name: '听见世界，自在回应。' }).waitFor();
+  await mobile.getByRole('heading', { name: '戴上耳机，听中文' }).waitFor();
   await mobile.waitForTimeout(700); await mobile.screenshot({path:'artifacts/mobile-home.png'});
   await mobile.getByRole('button',{name:'体验一段对话'}).click();
   await mobile.getByText('晚上好！请问你们已经预订座位了吗？',{exact:true}).waitFor();

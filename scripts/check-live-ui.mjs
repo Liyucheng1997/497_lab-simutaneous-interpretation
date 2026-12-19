@@ -45,6 +45,7 @@ try {
   await page.getByText('真实语音服务已配置',{exact:true}).waitFor();
   await page.getByRole('button',{name:'开始实时翻译'}).click();
   await page.getByText('晚上好！',{exact:true}).waitFor();
+  assert.equal(fromClient.find(m => m.type === 'start').language, 'it');
   await page.getByRole('button',{name:'朗读自然回应'}).waitFor();
   // 先读中文译文；随后耳语提词：把推荐回复用外语慢速读一遍。
   await until(() => spoken.length >= 2, 'translation + whispered reply');

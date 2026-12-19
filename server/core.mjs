@@ -1,10 +1,31 @@
+export function recognitionParams(language, rate) {
+  const source = ['multi', 'it', 'en'].includes(language) ? language : 'it';
+  const params = new URLSearchParams({ model: 'nova-3', language: source, diarize_model: 'latest', smart_format: 'true', interim_results: 'true', endpointing: '300', encoding: 'linear16', sample_rate: String(rate), channels: '1' });
+  // Nova-3 对每种偏好语言需要独立的参数。提示只影响概率，不限制识别范围。
+  if (source === 'multi') {
+    params.append('language_hint', 'it');
+    params.append('language_hint', 'en');
+  }
+  return params;
+}
+
 export function speakerSegments(words = [], fallback = '') {
   if (!words.length) return fallback ? [{ speaker: null, text: fallback, language: 'auto' }] : [];
   const segments = [];
+  let votes, maxVotes;
   for (const word of words) {
     const speaker = Number.isInteger(word.speaker) ? word.speaker : null;
     let last = segments.at(-1);
-    if (!last || last.speaker !== speaker) segments.push(last = { speaker, text: '', language: word.language || 'auto' });
+    if (!last || last.speaker !== speaker) {
+      segments.push(last = { speaker, text: '', language: 'auto' });
+      votes = new Map();
+      maxVotes = 0;
+    }
+    if (word.language) {
+      const count = (votes.get(word.language) || 0) + 1;
+      votes.set(word.language, count);
+      if (count > maxVotes) { last.language = word.language; maxVotes = count; }
+    }
     last.text += (last.text ? ' ' : '') + (word.punctuated_word || word.word || '');
   }
   return segments.filter(s => s.text.trim());

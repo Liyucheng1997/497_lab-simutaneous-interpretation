@@ -2,15 +2,17 @@
 
 华为安卓 + 蓝牙耳机使用的实时翻译 PWA：听懂英语 / 意大利语，实时译成中文并读给你听，区分不同说话人，还帮你准备下一句怎么回。项目已包含前端、服务端、无 Key 演示、真实语音接入、安装资源和自动验证。
 
-| 翻译 + 回复 | 只翻译 | 深色 |
+| 随行首页 | 翻译与回复 | 深色模式 |
 | --- | --- | --- |
-| ![译文下面直接给回复建议](artifacts/mobile-reply.png) | ![只翻译模式](artifacts/mobile.png) | ![深色模式](artifacts/mobile-dark.png) |
+| ![随行首页](artifacts/mobile-home.png) | ![翻译与回复](artifacts/mobile-reply.png) | ![深色模式](artifacts/mobile-dark.png) |
+
+首页可以测试耳机、切换自动播报。手机上点语气标签或左右滑动可选择自然、礼貌或简短的回复，点喇叭朗读。
+
+**多人对话默认从意大利语译成中文。** 开始前点顶部语言，可切到英语或自动识别。应用会记住上次选择。自动模式通过 [Nova-3 语言提示](https://developers.deepgram.com/docs/nova-3-language-prompting) 优先考虑意大利语、英语，仍可能识别出其他语言。对方固定说一种语言时，直接选该语言。另选「语音直译」时由直译服务自动判断源语言，不使用这项偏好。
 
 ![桌面端演示](artifacts/desktop-demo.png)
 
-界面是苹果式简约风格：一个主题蓝加中性灰，白底大圆角卡片，胶囊按钮，系统字体，支持浅色 / 深色（默认跟随系统，右上角可切换）。页面只有一条对话流：对方说的话、中文译文，译完后紧跟着三种回法（手机上横向滑动），点喇叭就替你说出来。顶部可在「翻译 + 回复」和「只翻译」之间随时切换，只翻译时不请求建议。界面大小（整体缩放，50%–130%，不受浏览器默认大小影响）、深色模式和「添加到桌面」都在「偏好与连接」里。
-
-**当前状态：本地可运行；没有填入真实凭据，没有部署公网，没有在你的手机和耳机上实测。模拟上游测试通过，不代表真实识别准确率或延迟。**
+顶部可随时切到「只翻译」，不再请求回复建议。界面大小、深浅外观和「添加到桌面」在「偏好与连接」里。演示用预设内容，模拟上游测试无法衡量真实耳机的识别准确率或延迟。
 
 ## 先体验
 
@@ -108,11 +110,12 @@ ssh reader-server "journalctl -u app-talk -n 50 --no-pager"     # 查看服务�
 npm test
 npm run build
 node scripts/smoke.mjs
+node scripts/check-mobile.mjs
 node scripts/check-live-ui.mjs
 node scripts/check-pwa.mjs
 ```
 
-浏览器脚本需要安装 Google Chrome，`smoke` / `check-live-ui` 需要 5173 开发服务已运行；`check-pwa` 会自行启动 5175 生产服务，先执行 build。若使用其他环境，调整脚本的 `channel: 'chrome'`。
+浏览器脚本需要安装 Google Chrome，`smoke` / `check-mobile` / `check-live-ui` 需要 5173 开发服务已运行；`check-pwa` 会自行启动 5175 生产服务，先执行 build。若使用其他环境，调整脚本的 `channel: 'chrome'`。
 
 后端测试用本地假 Claude / 假 Deepgram，不消耗额度：验证音频二进制发送、说话人分段、中文流式合并、鉴权、建议、语音合成转发（剥掉 WAV 头、参数与鉴权）和结束收尾。浏览器测试检查桌面/390px 手机布局、演示、暂停恢复、回复、历史保存、配置缺失提示、无横向溢出和无页面异常。截图在 `artifacts/`。
 

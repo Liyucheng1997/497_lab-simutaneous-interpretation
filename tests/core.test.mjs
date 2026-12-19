@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { speakerSegments, sseData, parseReplies } from '../server/core.mjs';
+import { recognitionParams, speakerSegments, sseData, parseReplies } from '../server/core.mjs';
+
+test('default to Italian, preserve explicit English, only hint in multilingual mode', () => {
+  for (const language of [undefined, '', 'xx', 'it', 'en']) {
+    const params = recognitionParams(language, 48000);
+    assert.equal(params.get('language'), language === 'en' ? 'en' : 'it');
+    assert.equal(params.has('language_hint'), false);
+  }
+  const auto = recognitionParams('multi', 48000);
+  assert.equal(auto.get('language'), 'multi');
+  assert.deepEqual(auto.getAll('language_hint'), ['it', 'en']);
+});
+
+test('use the most frequent word language per turn even after a missing or incorrect first tag', () => {
+  const words = [undefined, 'hi', 'it', 'it', 'en'].map((language, index) => ({ word: 'test', speaker: index === 4 ? 1 : 0, language }));
+  assert.deepEqual(speakerSegments(words).map(s => s.language), ['it', 'en']);
+});
 
 test('one result with A/B/A produces distinct chronological speaker segments', () => {
   assert.deepEqual(speakerSegments([{ word: 'hello', speaker: 0, language: 'en' }, { punctuated_word: 'there!', speaker: 0 }, { word: 'ciao', speaker: 1, language: 'it' }, { word: 'yes', speaker: 0 }]), [{ speaker: 0, text: 'hello there!', language: 'en' }, { speaker: 1, text: 'ciao', language: 'it' }, { speaker: 0, text: 'yes', language: 'auto' }]);

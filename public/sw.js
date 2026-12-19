@@ -1,4 +1,4 @@
-const CACHE = 'lingo-shell-v1';
+const CACHE = 'lingo-shell-v2';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);

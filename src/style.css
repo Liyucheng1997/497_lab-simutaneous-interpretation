@@ -1,7 +1,4 @@
-/* 耳畔 Lingo · 苹果式简约设计语言
- * 一个主题蓝 + 中性灰；红 / 橙 / 绿只表达状态；白底大圆角卡片、胶囊控件、系统字体。
- * 深色模式只切换变量：<html data-theme="dark">。
- */
+/* 共用布局和基础控件。各界面风格见 appearance.css。 */
 :root {
   --bg: #f5f5f7;
   --panel: #ffffff;
@@ -98,7 +95,7 @@ small { font-size: 12px; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; background: var(--fill); color: var(--text); border-radius: 99px; font-size: 14px; font-weight: 500; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
 .btn:hover:not(:disabled) { background: var(--fill-hover); }
 .btn:active:not(:disabled) { transform: scale(0.97); }
-.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary { background: var(--primary); color: var(--on-primary); }
 .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-ghost { background: transparent; color: var(--primary); }
 .btn-ghost:hover:not(:disabled) { background: var(--primary-soft); }
@@ -143,7 +140,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nav-item small { margin-left: auto; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .sidebar-foot { margin-top: auto; display: grid; gap: 12px; }
 .pocket-card { display: grid; justify-items: start; gap: 4px; padding: 16px; background: var(--panel); border-radius: 16px; box-shadow: var(--shadow-card); }
-.pocket-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 10px; background: var(--primary); color: #fff; }
+.pocket-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 6px; border-radius: 10px; background: var(--primary); color: var(--on-primary); }
 .pocket-card strong { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
 .pocket-card p { font-size: 12px; line-height: 1.6; color: var(--text-2); margin-bottom: 8px; }
 .private-note { display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; color: var(--text-3); }
@@ -243,13 +240,13 @@ h1 span { color: var(--primary); }
 .reply-speak { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 50%; background: var(--fill); color: var(--text); transition: background 0.15s, transform 0.15s; }
 .reply-speak:hover { background: var(--fill-hover); }
 .reply-speak:active { transform: scale(0.92); }
-.recommended .reply-speak { background: var(--primary); color: #fff; }
+.recommended .reply-speak { background: var(--primary); color: var(--on-primary); }
 .recommended .reply-speak:hover { background: var(--primary-hover); }
 .intent-field { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 6px 0 16px; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--panel); transition: border-color 0.15s, box-shadow 0.15s; }
 .intent-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 4px var(--ring); }
 .intent-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font-size: 14px; }
 .intent-field input::placeholder { color: var(--text-4); }
-.intent-field button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--primary); color: #fff; transition: background 0.15s, transform 0.15s; }
+.intent-field button { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--primary); color: var(--on-primary); transition: background 0.15s, transform 0.15s; }
 .intent-field button:hover:not(:disabled) { background: var(--primary-hover); }
 .intent-field button:active:not(:disabled) { transform: scale(0.92); }
 .intent-field button:disabled { opacity: 1; background: var(--fill); color: var(--text-4); }
@@ -264,7 +261,7 @@ h1 span { color: var(--primary); }
 .connection-summary strong { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-summary div > span { font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .main-controls { display: flex; align-items: center; gap: 8px; flex: none; }
-.start-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 99px; background: var(--primary); color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
+.start-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 22px; border-radius: 99px; background: var(--primary); color: var(--on-primary); font-size: 15px; font-weight: 600; white-space: nowrap; transition: background 0.15s, transform 0.15s; }
 .start-button:hover:not(:disabled) { background: var(--primary-hover); }
 .start-button:active:not(:disabled) { transform: scale(0.97); }
 .start-button.recording { background: var(--danger-bg); color: var(--danger); }
@@ -333,7 +330,7 @@ select.input { padding-right: 8px; }
 .guide-step p { margin-top: 2px; font-size: 14px; line-height: 1.7; color: var(--text-2); }
 .guide-content > .btn-lg { display: flex; margin: 20px auto 0; }
 .history-row { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.history-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--primary); color: #fff; }
+.history-icon { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--primary); color: var(--on-primary); }
 .history-row > div { display: grid; flex: 1; min-width: 0; }
 .history-row strong { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .history-row small { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -388,10 +385,9 @@ select.input { padding-right: 8px; }
   .translated-text { font-size: 19px; }
   .replay { width: 34px; height: 34px; }
   .reply-block { margin-left: -4px; margin-right: -4px; padding: 10px; }
-  /* 手机上三种回法横向滑动：推荐的一条完整显示，下一条露出一点边，译文不会被挤出屏幕 */
-  .reply-list { display: flex; margin-right: -10px; padding-right: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .reply-list { display: flex; position: relative; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
   .reply-list::-webkit-scrollbar { display: none; }
-  .reply-card { flex: 0 0 87%; scroll-snap-align: start; }
+  .reply-card { flex: 0 0 100%; scroll-snap-align: start; }
   .reply-text h4 { font-size: 17px; }
   .reply-text p { font-size: 15px; }
   .reply-speak { width: 46px; height: 46px; }

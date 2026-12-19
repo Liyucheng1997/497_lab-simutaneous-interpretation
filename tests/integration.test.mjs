@@ -25,6 +25,9 @@ test('authenticated audio → diarization → streamed translation → graceful 
   });
   const dg = new WebSocketServer({ server: mock });
   dg.on('connection', (ws, req) => {
+    const query = new URL(req.url, 'http://mock').searchParams;
+    assert.equal(query.get('language'), 'multi');
+    assert.deepEqual(query.getAll('language_hint'), ['it', 'en']);
     assert.ok(req.url.includes('diarize_model=latest'));
     assert.ok(req.url.includes('sample_rate=48000'));
     let heard = false;   // 每条连接各自触发一次识别结果

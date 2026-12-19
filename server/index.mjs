@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { resolve } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
-import { speakerSegments, safeError, ttsModel, ttsSpeed, pcmOffset } from './core.mjs';
+import { recognitionParams, speakerSegments, safeError, ttsModel, ttsSpeed, pcmOffset } from './core.mjs';
 import { translate, suggest } from './ai.mjs';
 
 const app = express();
@@ -151,8 +151,8 @@ wss.on('connection', client => {
       started = true; clearTimeout(authTimer);
       const rate = Number(msg.sampleRate);
       if (![16000, 24000, 44100, 48000, 96000].includes(rate)) throw new Error('不支持当前麦克风采样率。');
-      fixedLanguage = ['en', 'it'].includes(msg.language) ? msg.language : '';   // 单一源语言时用它给字幕打语言标签
-      const params = new URLSearchParams({ model: 'nova-3', language: fixedLanguage || 'multi', diarize_model: 'latest', smart_format: 'true', interim_results: 'true', endpointing: '300', encoding: 'linear16', sample_rate: String(rate), channels: '1' });
+      const params = recognitionParams(msg.language, rate);
+      fixedLanguage = params.get('language') === 'multi' ? '' : params.get('language');
       upstream = new WebSocket(`${process.env.DEEPGRAM_WS_URL || 'wss://api.deepgram.com/v1/listen'}?${params}`, { headers: { Authorization: `Token ${process.env.DEEPGRAM_API_KEY}` }, handshakeTimeout: 12000 });
       upstream.on('open', () => { send({ type: 'ready' }); keepAlive = setInterval(() => { if (upstream.readyState === WebSocket.OPEN) upstream.send(JSON.stringify({ type: 'KeepAlive' })); }, 5000); });
       upstream.on('message', raw => {
