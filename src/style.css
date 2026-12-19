@@ -114,7 +114,7 @@ small { font-size: 12px; }
 .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 99px; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; white-space: nowrap; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
 .seg button.active { background: var(--seg-active); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 .seg button:disabled { opacity: 0.55; }
-.logo-mark { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 9px; background: var(--ink); color: var(--ink-text); }
+.logo-mark { display: block; flex: none; }
 .mobile-only { display: none; }
 .seg-wide { display: flex; }
 .seg-wide button { flex: 1; }

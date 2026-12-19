@@ -13,13 +13,24 @@ try {
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const manifest = await page.evaluate(async () => await fetch('/manifest.webmanifest').then(r=>r.json()));
   assert.equal(manifest.display,'standalone');
-  for (const icon of manifest.icons) { const result = await page.request.get('http://localhost:5175'+icon.src); assert.equal(result.status(),200); }
-  const cachesBefore = await page.evaluate(async () => { const cache = await caches.open('lingo-shell-v2'); return (await cache.keys()).map(r=>new URL(r.url).pathname); });
+  assert.ok(manifest.icons.some(icon => icon.purpose === 'maskable'));
+  const icons = await page.evaluate(() => Array.from(document.querySelectorAll('link[rel=icon], link[rel=apple-touch-icon]'), el => el.getAttribute('href')));
+  const cachesBefore = await page.evaluate(async () => { const cache = await caches.open('lingo-shell-v3'); return (await cache.keys()).map(r=>new URL(r.url).pathname); });
   assert.ok(cachesBefore.some(path=>path.endsWith('.js')&&path.startsWith('/assets/')));
   assert.ok(cachesBefore.some(path=>path.endsWith('.css')));
   await context.setOffline(true);
+  for (const {src, sizes} of [...manifest.icons, {src:icons[0]}, {src:icons[1], sizes:'180x180'}]) {
+    const info = await page.evaluate(async path => {
+      const img = new Image();
+      img.src = path;
+      await img.decode();
+      return img.naturalWidth + 'x' + img.naturalHeight;
+    }, src);
+    if (sizes) assert.equal(info, sizes, src);
+  }
   await page.reload();
   await page.getByRole('heading',{name:'戴上耳机，听中文'}).waitFor();
+  assert.ok(await page.locator('.brand .logo-mark').evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
   await page.getByRole('button',{name:'体验一段对话'}).click();
   await page.getByText('晚上好！请问你们已经预订座位了吗？',{exact:true}).waitFor();
   console.log('PASS: production PWA manifest/icons, first-install assets cached, offline shell and preset demo.');

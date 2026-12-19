@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="48" fill="#1d1d1f"/><g fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"><path d="M49 105V89a47 47 0 0 1 94 0v16"/><path d="M49 96v28m94-28v28M77 88v27m19-43v58m19-42v27"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sea" x1="0.15" y1="0" x2="0.75" y2="1">
+      <stop stop-color="#10bda5"/>
+      <stop offset=".56" stop-color="#00887e"/>
+      <stop offset="1" stop-color="#005c61"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#sea)"/>
+  <g transform="translate(-1 -1)">
+    <path fill="#92ffdd" d="M98 49C108 54 114 63 114 75Q114 87 105 95L107 105Q108 110 103 108L90 102C78 105 67 102 59 94C82 91 100 74 98 49Z"/>
+    <path fill="#fff" d="M53 21c-21 0-37 14-37 33 0 10 4 18 11 24l-3 13q-.5 3 3 2l16-8a43 43 0 0 0 10 1c21 0 37-14 37-32S74 21 53 21Z"/>
+    <path stroke="#00877c" stroke-width="10" stroke-linecap="round" d="M36 49v10m17-21v32m17-23v14"/>
+  </g>
+</svg>

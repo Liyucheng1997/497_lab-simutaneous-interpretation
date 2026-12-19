@@ -357,7 +357,7 @@ export default function App() {
   return <div className={`app-shell${home ? ' home' : ''}${occupied ? ' busy' : ''}`}>
     <aside className="sidebar">
       <a className="brand" href="/" aria-label="耳畔首页">
-        <span className="logo-mark"><AudioLines size={18}/></span>
+        <img className="logo-mark" src="/icon.svg?v=3" alt="" width="34" height="34"/>
         <span className="brand-text"><strong>耳畔 Lingo</strong><small>你的随身同传</small></span>
       </a>
       <nav>
@@ -378,7 +378,7 @@ export default function App() {
     </aside>
     <main>
       <header className="topbar">
-        <a className="mobile-brand" href="/" aria-label="耳畔首页"><span className="logo-mark"><AudioLines size={17}/></span><strong>耳畔 <em>Lingo</em></strong></a>
+        <a className="mobile-brand" href="/" aria-label="耳畔首页"><img className="logo-mark" src="/icon.svg?v=3" alt="" width="34" height="34"/><strong>耳畔 <em>Lingo</em></strong></a>
         <span className="service-status"><i className={`dot ${demo && occupied ? '' : serviceReady ? 'ok' : 'warn'}`}/>{demo && occupied ? '演示模式' : serviceReady ? '真实语音服务已配置' : '演示可用 · 真实服务待配置'}</span>
         <div className="top-actions">
           <button className="tb-round mobile-only" onClick={() => setModal('history')} aria-label="查看会话记录"><History size={18}/></button>

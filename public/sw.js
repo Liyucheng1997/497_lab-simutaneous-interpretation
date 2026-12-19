@@ -1,11 +1,11 @@
-const CACHE = 'lingo-shell-v2';
+const CACHE = 'lingo-shell-v3';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     const response = await fetch('/');
     const html = await response.text();
     const assets = [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"\s]+)"/g)].map(match => match[1]))];
-    await cache.addAll(['/', '/icon.svg', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest', '/pcm-worklet.js', ...assets]);
+    await cache.addAll(['/', '/icon.svg?v=3', '/icon-192.png?v=3', '/icon-512.png?v=3', '/icon-maskable.png?v=3', '/apple-touch-icon.png?v=3', '/manifest.webmanifest', '/pcm-worklet.js', ...assets]);
   })()); self.skipWaiting();
 });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });

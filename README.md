@@ -101,8 +101,10 @@ ssh reader-server "journalctl -u app-talk -n 50 --no-pager"     # 查看服务�
 - 正确释放麦克风、WebSocket、AudioContext 和 Wake Lock；断线可重新开始。不会悄悄重连后沿用错误的说话人编号。
 - 结束时给识别服务发送 CloseStream，等待尾部翻译后关闭。前端最多等 20 秒，超时释放资源；可能未完成的字幕会明确标记。
 - 用户主动保存后最多 20 场记录留在当前浏览器，可导出 TXT、逐条删除；不持久保存原始音频。
-- PWA manifest、192/512 PNG 图标、生产 Service Worker；首次在线加载后可缓存页面壳，离线不能翻译。
+- PWA manifest、192/512 PNG 图标、安卓自适应图标、iOS 桌面图标、生产 Service Worker；首次在线加载后可缓存页面壳，离线不能翻译。
 - 服务端密钥、访问口令、同源 WebSocket 校验、请求限速、队列和连接数量限制。适合个人试用；公开多用户产品仍需账户、配额和计费隔离。
+
+图标源文件为 `public/icon.svg`。改图后运行 `node scripts/make-icons.mjs` 生成 PNG，并同步更新页面、安装清单和离线缓存中的图标版本。
 
 ## 验证
 

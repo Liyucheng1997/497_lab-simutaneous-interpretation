@@ -27,9 +27,6 @@
   --primary: #50e1c4;
   --on-primary: #082323;
 }
-.logo-mark {
-  background: var(--primary); color: var(--on-primary);
-}
 .mobile-brand strong { font-weight: 700; }
 .mobile-brand em { color: var(--primary); font: inherit; letter-spacing: -.04em; }
 .tb-round { background: transparent; box-shadow: none; color: var(--text); width: 40px; height: 40px; }
